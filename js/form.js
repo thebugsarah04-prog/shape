@@ -1,7 +1,8 @@
 /* ==========================================================================
    form.js  -  the "judge". Takes the body points from camera.js and decides:
-     1. did a real rep happen (reached the depth)?   -> counts it
-     2. was the form clean (back, hips, elbows)?     -> flags it
+     1. was it a PROPER rep (start position, full depth, not too deep,
+        good form, not too fast, not just walking about)?   -> only then it counts
+     2. what should you change right now?                   -> this.hint (green / red)
      3. for holds (plank, wall sit): how long was the position good?
    No camera code here, only maths, so it can be tested on its own.
    TUNING: every number you may want to change is in FORM_TYPES and FORM_MAP below.
@@ -240,12 +241,23 @@ function showMe(name) {
   return "I need to see your shoulders and arms";
 }
 
+/* How far is "too far" (the angle), only where going deeper is a mistake. */
+const TOO_DEEP = { squat: 60, lunge: 60, sidelunge: 65, pushup: 40 };
+/* These move the feet on purpose, so "stay in one spot" is not checked for them. */
+const TRAVELS = /Lunge|Kick|Walk|Jump|Step|Skater|Side|Jack|Dance|Cossack|Hop|Feet/;
+
 /* ---- the tracker: one per set. Feed it every frame with frame(landmarks, timeMs). ---- */
 class FormTracker {
   constructor(name) { this.name = name; this.cfg = formOf(name); this.reset(); }
   reset() {
     Object.assign(this, { reps: 0, clean: 0, partial: 0, flags: {}, phase: 0, hit: false, maxP: 0, sm: null, repFlags: new Set(), flagFrames: {},
       depthSum: 0, goodSecs: 0, activeSecs: 0, swings: 0, movedAt: null, w: null, trail: [], badSecs: 0, totSecs: 0, seenSecs: 0, last: null, angle: null, startT: 0, bad: false });
+    this.begin();
+  }
+  /* Forget the half-done rep (after "Go", a break, or losing sight of you). Counts are kept. */
+  begin() {
+    Object.assign(this, { phase: 0, hit: false, top: false, base: null, sm: null, w: null, trail: [], hint: null, moving: false, p: 0,
+      bad: false, badSecs: 0, lostSecs: 0, repAt: 0, swingAt: null, half: 0 });
   }
   /* One back-and-forth detector: true each time the value turns round after moving at least "amp". */
   swing(v, amp) {
@@ -257,57 +269,107 @@ class FormTracker {
   }
   frame(lm, t) {
     const ev = [], dt = this.last == null ? 0 : Math.min(.25, (t - this.last) / 1000); this.last = t; this.totSecs += dt;
-    if (!lm || !lm.some(p => p.visibility > .5)) { ev.push({ k: "nobody" }); return ev; }
+    this.moving = false;
+    if (!lm || !lm.some(p => p.visibility > .5)) { this.lost(dt); ev.push({ k: "nobody" }); return ev; }
     const c = this.cfg; if (!c) return ev;
-    if (!canSee(this.name, lm)) { ev.push({ k: "hidden", text: showMe(this.name) }); return ev; }
-    this.seenSecs += dt;
+    if (!canSee(this.name, lm)) { this.lost(dt); ev.push({ k: "hidden", text: showMe(this.name) }); return ev; }
+    this.lostSecs = 0; this.seenSecs += dt;
+    if (c.kind === "move") return this.moveFrame(lm, t, dt, ev);
 
-    if (c.kind === "move") {
-      const raw = c.sig(lm, unitOf(lm));
-      this.sm = this.sm == null ? raw : this.sm * .5 + raw * .5;
-      if (this.swing(this.sm, c.amp)) {
-        this.movedAt = t; this.swings++;
-        if (this.swings % c.per === 0) { this.reps++; ev.push({ k: "rep", clean: true, n: this.reps }); }
-      }
-      if (this.movedAt != null && t - this.movedAt < 2000) this.activeSecs += dt;
-      return ev;
-    }
-
-    const m = c.measure(lm); if (!m) { ev.push({ k: "hidden", text: showMe(this.name) }); return ev; }
+    const m = c.measure(lm); if (!m) { this.lost(dt); ev.push({ k: "hidden", text: showMe(this.name) }); return ev; }
     this.angle = m.a;
-    if (c.kind === "hold") {
-      /* still = your shoulders have not moved much in the last second */
-      const p = { x: (lm[11].x + lm[12].x) / 2, y: (lm[11].y + lm[12].y) / 2, t };
-      this.trail.push(p); while (this.trail[0].t < t - 1000) this.trail.shift();
-      const still = fDist(this.trail[0], p) < .45 * unitOf(lm);
-      const good = m.good && still, f = !m.good ? m.flags[0] : "Hold still";
-      if (good) { this.goodSecs += dt; this.badSecs = 0; this.bad = false; }
-      else if ((this.badSecs += dt) > 1 && !this.bad) { this.bad = true; this.flags[f] = (this.flags[f] || 0) + 1; ev.push({ k: "cue", text: f, warn: true }); }
-      return ev;
-    }
+    if (c.kind === "hold") return this.holdFrame(lm, m, t, dt, ev);
+    return this.repFrame(lm, m, t, dt, ev);
+  }
 
-    const keep = c.fast ? .2 : .45;      /* the points are already steadied in camera.js */
+  /* half a second without seeing you cancels the rep in progress */
+  lost(dt) { this.hint = null; if ((this.lostSecs += dt) > .5) { this.phase = 0; this.top = false; this.sm = null; this.w = null; this.swingAt = null; this.half = 0; } }
+
+  /* walking across the picture? (hips travelled far in the last second) */
+  walking(lm, t) {
+    if (TRAVELS.test(this.name)) return false;
+    const x = (lm[23].visibility > .3 ? (lm[23].x + lm[24].x) / 2 : (lm[11].x + lm[12].x) / 2);
+    this.trail.push({ x, t }); while (this.trail[0].t < t - 900) this.trail.shift();
+    return Math.abs(this.trail[0].x - x) > .9 * unitOf(lm);
+  }
+
+  /* movement exercises: there and back, big enough, at a human speed, in one spot */
+  moveFrame(lm, t, dt, ev) {
+    const c = this.cfg;
+    if (this.walking(lm, t)) { this.w = null; this.sm = null; this.half = 0; this.hint = { text: "Stay in one spot", good: false }; return ev; }
+    const raw = c.sig(lm, unitOf(lm));
+    this.sm = this.sm == null ? raw : this.sm * .5 + raw * .5;
+    if (this.swingAt == null) this.swingAt = t;
+    if (this.swing(this.sm, c.amp) && t - this.repAt > 250) {
+      this.repAt = this.swingAt = this.movedAt = t; this.swings++; this.moving = true;
+      if (++this.half >= c.per) { this.half = 0; this.reps++; this.clean++; ev.push({ k: "rep", clean: true, n: this.reps }); }
+    }
+    this.hint = t - this.swingAt > 3500 ? { text: "Make the movement bigger", good: false } : { text: "Good, keep moving", good: true };
+    if (this.movedAt != null && t - this.movedAt < 2000) this.activeSecs += dt;
+    return ev;
+  }
+
+  holdFrame(lm, m, t, dt, ev) {
+    /* still = your shoulders have not moved much in the last second */
+    const p = { x: (lm[11].x + lm[12].x) / 2, y: (lm[11].y + lm[12].y) / 2, t };
+    this.trail.push(p); while (this.trail[0].t < t - 1000) this.trail.shift();
+    const still = fDist(this.trail[0], p) < .45 * unitOf(lm);
+    const good = m.good && still, f = !m.good ? m.flags[0] : "Hold still";
+    this.hint = good ? { text: "Perfect, hold it", good: true } : { text: f, good: false };
+    if (good) { this.goodSecs += dt; this.badSecs = 0; this.bad = false; }
+    else if ((this.badSecs += dt) > 1 && !this.bad) { this.bad = true; this.flags[f] = (this.flags[f] || 0) + 1; ev.push({ k: "cue", text: f, warn: true }); }
+    return ev;
+  }
+
+  repFrame(lm, m, t, dt, ev) {
+    const c = this.cfg, keep = c.fast ? .2 : .45;      /* the points are already steadied in camera.js */
     this.sm = this.sm == null ? m.a : this.sm * keep + m.a * (1 - keep);
     if (this.swing(this.sm, 12)) this.movedAt = t;
     if (this.movedAt != null && t - this.movedAt < 2500) this.activeSecs += dt;
-    const p = (c.s - this.sm) / (c.s - c.t);
-    this.p = p;
+    const p = this.p = (c.s - this.sm) / (c.s - c.t);
+    const legs = c.type === "squat" || c.type === "lunge", deep = TOO_DEEP[c.type] ? (c.s - TOO_DEEP[c.type]) / (c.s - c.t) : 99;
+    const hip = legs ? mid(lm[23], lm[24]) : null, foot = legs ? mid(lm[27], lm[28]) : null;
+    const home = () => this.base = { y: hip.y, x: foot.x, leg: Math.max(.05, Math.abs(foot.y - hip.y)) };
+
     if (!this.phase) {
-      if (p > .4) { this.phase = 1; this.hit = false; this.maxP = 0; this.repFlags = new Set(); this.flagFrames = {}; this.startT = t; }
-    } else {
-      this.maxP = Math.max(this.maxP, p);
-      m.flags.forEach(f => { this.flagFrames[f] = (this.flagFrames[f] || 0) + 1; if (this.flagFrames[f] === 4 && !this.repFlags.has(f)) { this.repFlags.add(f); ev.push({ k: "cue", text: f, warn: true }); } });
-      Object.keys(this.flagFrames).forEach(f => { if (!m.flags.includes(f)) this.flagFrames[f] = 0; });
-      if (p >= 1 && !this.hit) { this.hit = true; ev.push({ k: "depth" }); }
-      this.p = p;
-      if (p < Math.max(.15, Math.min(.3, this.maxP - .7))) {   /* back far enough: you need not lock out perfectly */
-        this.phase = 0;
-        if (t - this.startT < (c.fast ? 200 : 400)) { /* too quick to be a real rep: a jitter in the picture */ }
-        else if (this.hit) {
-          this.reps++; const clean = this.repFlags.size === 0; if (clean) this.clean++; else this.repFlags.forEach(f => { this.flags[f] = (this.flags[f] || 0) + 1; });
-          this.depthSum += Math.min(1.3, this.maxP); ev.push({ k: "rep", clean, n: this.reps });
-        } else { this.partial++; ev.push({ k: "partial", text: c.low + ". Rep not counted." }); }
+      if (p < .3) { this.top = true; if (legs) home(); }
+      if (this.top && p > .4) {
+        Object.assign(this, { phase: 1, top: false, hit: false, maxP: 0, startT: t, zone: 0, tooDeep: 0, drop: 0, moved: 0, badFor: {}, said: new Set() });
+      } else {
+        this.hint = this.top ? { text: legs || c.type === "pushup" ? "Good. Go down" : "Good. Start your rep", good: true }
+          : { text: legs ? "Stand up straight first" : "Go back to the start", good: false };
+        return ev;
       }
+    }
+
+    /* --- inside a rep --- */
+    this.moving = Math.abs(p - this.maxP) > .15;
+    this.maxP = Math.max(this.maxP, p);
+    if (legs && this.base) {
+      this.drop = Math.max(this.drop, (hip.y - this.base.y) / this.base.leg);
+      if (!TRAVELS.test(this.name)) this.moved = Math.max(this.moved, Math.abs(foot.x - this.base.x) / this.base.leg);
+    }
+    m.flags.forEach(f => {
+      this.badFor[f] = (this.badFor[f] || 0) + dt;
+      if (this.badFor[f] >= .4 && !this.said.has(f)) { this.said.add(f); ev.push({ k: "cue", text: f, warn: true }); }
+    });
+    if (p > deep) { this.tooDeep += dt; if (this.tooDeep >= .3 && !this.said.has("deep")) { this.said.add("deep"); ev.push({ k: "cue", text: "Too low, come up a little", warn: true }); } }
+    else if (p >= 1) { this.zone += dt; if (!this.hit && this.zone >= (c.fast ? .03 : .1)) { this.hit = true; ev.push({ k: "depth" }); } }
+
+    this.hint = m.flags.length ? { text: m.flags[0], good: false }
+      : p > deep ? { text: "Too low. Go higher", good: false }
+      : p >= 1 ? { text: "Stop! Good. Now back", good: true }
+      : this.hit ? { text: "Good. Finish the rep", good: true }
+      : { text: c.low, good: false };
+
+    if (p < Math.max(.15, Math.min(.3, this.maxP - .7))) {   /* back far enough: you need not lock out perfectly */
+      this.phase = 0; this.top = true;
+      if (t - this.startT < (c.fast ? 250 : 700)) return ev;      /* too quick to be a real rep: a jitter or a twitch */
+      const fault = Object.keys(this.badFor).find(f => this.badFor[f] >= .4);
+      const no = !this.hit ? c.low : this.tooDeep >= .3 ? "Too low" : fault ? fault
+        : legs && this.drop < .09 ? "Lower your hips, not just your legs" : legs && this.moved > .4 ? "Keep your feet in one spot" : "";
+      if (no) { this.partial++; this.flags[no] = (this.flags[no] || 0) + 1; ev.push({ k: "partial", text: no + ". Not counted." }); }
+      else { this.reps++; this.clean++; this.depthSum += Math.min(1.3, this.maxP); ev.push({ k: "rep", clean: true, n: this.reps }); }
     }
     return ev;
   }

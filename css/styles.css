@@ -72,7 +72,10 @@ nav button:focus-visible{outline:3px solid var(--ac2);outline-offset:-3px}
 .pg img,.cmp img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:10px;display:block;border:1px solid var(--line)}
 .pg button{position:absolute;top:4px;right:4px;width:32px;height:32px;border:0;border-radius:50%;background:#000c;color:var(--ac);font-size:1.1rem;cursor:pointer}
 /* camera in the guided workout, and the proof lists */
-.cam.mini{width:min(100%, calc(38vh * var(--ar, 1.333)));margin:10px auto}
+.cam.mini{width:min(100%, calc(52vh * var(--ar, 1.333)));margin:10px auto}
+/* the coach's words on the picture (un-mirrored, readable from two metres) */
+.plabel{position:absolute;left:8px;right:8px;bottom:8px;transform:scaleX(-1);padding:8px 10px;border-radius:12px;text-align:center;font-weight:700;font-size:1.6rem;line-height:1.2;color:#fff;background:#b3261e}
+.plabel.ok{background:#12833b}
 .cue{max-width:680px;margin:8px auto;min-height:1.6em;text-align:center;font-weight:600;color:var(--ac2)}
 .cue.warn{color:#e07a6a}
 ul.pl{margin:6px 0}ul.pl li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:.9rem}ul.pl li span{color:var(--mut);text-align:right}

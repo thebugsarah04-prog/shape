@@ -3,8 +3,8 @@
    Camera model and fonts: cache first (big files, downloaded once).
    TO FORCE A FULL REFRESH after an upgrade, change the number in CACHE. */
 importScripts("js/streak.js");
-const CACHE = "shape-v6";
-const FILES = ["./", "index.html", "css/styles.css", "js/exercises.js", "js/plan.js", "js/streak.js", "js/store.js", "js/notify.js", "js/workout.js", "js/camera.js", "js/form.js", "js/proof.js", "js/runner.js", "js/coach.js", "js/habits.js", "js/progress.js", "js/api.js", "js/app.js", "manifest.json", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png"];
+const CACHE = "shape-v7";
+const FILES = ["./", "index.html", "css/styles.css", "js/exercises.js", "js/plan.js", "js/streak.js", "js/store.js", "js/notify.js", "js/workout.js", "js/camera.js", "js/form.js", "js/guard.js", "js/proof.js", "js/runner.js", "js/coach.js", "js/habits.js", "js/progress.js", "js/api.js", "js/app.js", "manifest.json", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png"];
 const BIG = ["cdn.jsdelivr.net", "storage.googleapis.com", "fonts.googleapis.com", "fonts.gstatic.com"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith("shape-") && x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));

@@ -3,6 +3,7 @@
    in every frame, draws the skeleton, and hands the 33 body points to whoever is listening.
    Used by the guided workout (runner.js) and the Coach screen (coach.js).
    Nothing is recorded or uploaded. Frames are analysed on the phone and thrown away.
+   (Saying "yes" is different: Chrome's speech recognition sends that sound to Google.)
    ========================================================================== */
 "use strict";
 
@@ -11,7 +12,7 @@ const MODEL = name => `https://storage.googleapis.com/mediapipe-models/pose_land
 const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32]];
 
 const Pose = {
-  model: null, video: null, canvas: null, handler: null, running: false, lastTime: -1, bad: false, badUntil: 0,
+  model: null, video: null, canvas: null, handler: null, running: false, lastTime: -1, hint: null,
 
   /* Load the pose model. "full" is more accurate, "lite" is faster. If the better one cannot load
      (or the phone is too slow for it) we fall back to lite, which always worked before.
@@ -108,16 +109,24 @@ const Pose = {
   draw(lm) {
     const c = Pose.canvas, v = Pose.video; if (!c) return;
     c.width = v.videoWidth; c.height = v.videoHeight;
+    const h = Pose.hint;                                   /* set by guard.js: the words and green / red */
+    Pose.label(h);
     const x = c.getContext("2d"); x.clearRect(0, 0, c.width, c.height);
     if (!lm) return;
-    const warn = Pose.bad && Date.now() < Pose.badUntil;
-    x.strokeStyle = x.fillStyle = warn ? "#e07a6a" : "#6fd08c"; x.lineWidth = 5; x.lineCap = "round";
+    x.strokeStyle = x.fillStyle = !h ? "#d4af37" : h.good ? "#35e06f" : "#ff4d3d"; x.lineWidth = 8; x.lineCap = "round";
     BONES.forEach(([i, j]) => { if (lm[i].visibility < .4 || lm[j].visibility < .4) return; x.beginPath(); x.moveTo(lm[i].x * c.width, lm[i].y * c.height); x.lineTo(lm[j].x * c.width, lm[j].y * c.height); x.stroke(); });
-    for (let i = 11; i <= 28; i++) if (lm[i].visibility >= .4) { x.beginPath(); x.arc(lm[i].x * c.width, lm[i].y * c.height, 5, 0, 7); x.fill(); }
+    for (let i = 11; i <= 28; i++) if (lm[i].visibility >= .4) { x.beginPath(); x.arc(lm[i].x * c.width, lm[i].y * c.height, 7, 0, 7); x.fill(); }
   },
 
-  /* Turn the skeleton red for a moment (used when a form problem is found). */
-  flag() { Pose.bad = true; Pose.badUntil = Date.now() + 1500; },
+  /* The big words over the picture: "Go lower", "Stop", "Hold still"... */
+  label(h) {
+    const box = Pose.canvas && Pose.canvas.parentElement; if (!box) return;
+    let el = box.querySelector(".plabel");
+    if (!el) { el = document.createElement("div"); el.className = "plabel"; box.appendChild(el); }
+    el.hidden = !h; if (!h) return;
+    if (el.textContent !== h.text) el.textContent = h.text;
+    el.classList.toggle("ok", h.good);
+  },
 
   /* A small picture of the current frame, kept as proof. Returns a data URL or "". */
   snap(w) {
@@ -135,6 +144,6 @@ const Pose = {
     const v = Pose.video;
     if (v && v.srcObject) v.srcObject.getTracks().forEach(t => t.stop());
     if (v) v.srcObject = null;
-    Pose.handler = null;
+    Pose.handler = null; Pose.hint = null; Pose.label(null);
   }
 };

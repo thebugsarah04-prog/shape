@@ -5,7 +5,7 @@
 "use strict";
 
 const CR = { reps: 0, set: 1, phase: 0, hit: 0, sm: null };
-let camRun = 0, ctrk = null, cwarn = { t: "", n: 0 }, gt = null, mo = 0, MODE = "g", moH = null;
+let camRun = 0, cg = null, cwarn = { t: "", n: 0 }, gt = null, mo = 0, MODE = "g", moH = null;
 
 function coachSay(m, k) { const f = $("#fb"); f.textContent = m; f.className = k || ""; say(m); }
 function coachUi() { $("#rc").textContent = CR.reps; $("#sc").textContent = CR.set; }
@@ -15,6 +15,7 @@ function coachRep() {
     CR.reps = 0; CR.set++;
     if (CR.set > sets && nextToday()) return;
     coachSay(CR.set > sets ? "All sets done. Great work!" : "Set complete. Rest 45 seconds.", "g");
+    if (cg) cg.state = "rest";                                   /* carry on reps to skip the rest */
   }
   else coachSay(String(CR.reps), "g");
   coachUi();
@@ -42,7 +43,7 @@ function nextToday() {
   const list = todayList(), i = list.findIndex(x => x.n === $("#cx").value);
   if (i < 0 || !list[i + 1]) return false;
   $("#cx").value = list[i + 1].n; coachPick(); Object.assign(CR, { reps: 0, set: 1 }); coachUi();
-  if (camRun) ctrk = new FormTracker(list[i + 1].n);
+  if (camRun) { cg.stop(); cg = new SetGuard(list[i + 1].n, coachHooks); }
   coachSay("Done. Next: " + list[i + 1].n + ". " + viewText(list[i + 1].n), "g");
   return true;
 }
@@ -75,29 +76,36 @@ function gStart() {
 
 /* ---- camera mode: camera.js finds the body, form.js judges it ---- */
 function coachCool(m, k) { const n = Date.now(); $("#fb").textContent = m; $("#fb").className = k || ""; if (m !== cwarn.t || n - cwarn.n > 4000) { cwarn = { t: m, n }; say(m); } }
+const coachHooks = {
+  say: m => { if ($("#vo").checked) say(m); },
+  tag: () => cg && cg.state === "live" && cg.trk.cfg && cg.trk.cfg.kind !== "hold" ? CR.reps + "/" + (+$("#nR").value || 12) : "",
+  on(k, e) {
+    const f = $("#fb");
+    if (k === "ask") { f.textContent = "Say yes, raise one hand, or tap the picture."; f.className = "g"; }
+    else if (k === "live" || k === "resume" || k === "skiprest") { f.textContent = "Go"; f.className = "g"; beep(880, 160); }
+    else if (k === "break") { f.textContent = e + " Break added."; f.className = "w"; }
+    else if (k === "cue" || k === "partial") coachCool(e.text, "w");
+    else if (k === "depth") beep(1100, 60);
+    else if (k === "rep") coachRep();
+  }
+};
 function coachFrame(lm, t) {
-  if (!ctrk) return;
-  const events = ctrk.frame(lm, t), d = $("#cdepth");
-  d.hidden = ctrk.cfg.kind !== "reps"; d.firstElementChild.style.width = Math.max(0, Math.min(1, ctrk.p || 0)) * 100 + "%"; d.classList.toggle("full", ctrk.p >= 1);
-  events.forEach(e => {
-    if (e.k === "nobody") coachCool("Step into the picture", "w");
-    else if (e.k === "hidden") coachCool(e.text, "w");
-    else if (e.k === "depth") { $("#fb").textContent = "Good depth, now come up"; $("#fb").className = "g"; }
-    else if (e.k === "cue" || e.k === "partial") { Pose.flag(); coachCool(e.text, "w"); }
-    else if (e.k === "rep") coachRep();
-  });
-  if (ctrk.cfg.kind === "hold") $("#rc").textContent = Math.floor(ctrk.goodSecs) + " s";
-  if (ctrk.angle != null) $("#an").textContent = Math.round(ctrk.angle) + "°";
+  if (!cg) return;
+  cg.frame(lm, t); if (!cg) return;
+  const k = cg.trk, d = $("#cdepth");
+  d.hidden = !(k.cfg && k.cfg.kind === "reps"); d.firstElementChild.style.width = Math.max(0, Math.min(1, k.p || 0)) * 100 + "%"; d.classList.toggle("full", k.p >= 1);
+  if (k.cfg && k.cfg.kind === "hold") $("#rc").textContent = Math.floor(k.goodSecs) + " s";
+  if (k.angle != null) $("#an").textContent = Math.round(k.angle) + "°";
 }
 async function camStart() {
   const f = $("#fb");
     f.textContent = "Starting the camera. The first time it also loads the pose model..."; f.className = "";
-  ctrk = new FormTracker($("#cx").value); Object.assign(CR, { reps: 0, set: 1 }); coachUi();
+  cg = new SetGuard($("#cx").value, coachHooks); Object.assign(CR, { reps: 0, set: 1 }); coachUi();
   const r = await Pose.start($("#v"), $("#cv"), coachFrame);
-  if (r !== "ok") { ctrk = null; f.textContent = r === "camera" ? "Camera is blocked. Allow camera access in your browser, or count by hand with the +1 button." : "The pose model could not load. Check your internet (it is needed the first time), or count by hand with +1."; f.className = "w"; return; }
-  camRun = 1; $("#cflip").hidden = false; coachLbl(); f.textContent = "Get in position and start your reps."; f.className = "";
+  if (r !== "ok") { cg = null; f.textContent = r === "camera" ? "Camera is blocked. Allow camera access in your browser, or count by hand with the +1 button." : "The pose model could not load. Check your internet (it is needed the first time), or count by hand with +1."; f.className = "w"; return; }
+  camRun = 1; $("#cflip").hidden = false; coachLbl(); f.textContent = "Get into the start position and hold still."; f.className = "";
 }
-function camStop() { $("#cflip").hidden = $("#cdepth").hidden = true; camRun = 0; ctrk = null; Pose.stop(); coachLbl(); }
+function camStop() { $("#cflip").hidden = $("#cdepth").hidden = true; camRun = 0; if (cg) cg.stop(); cg = null; Pose.stop(); coachLbl(); }
 
 /* ---- motion sensor mode ---- */
 const peak = (th, gap, cb) => { let f = 0, pv = 0, l = 0; return e => { const a = e.accelerationIncludingGravity; if (!a) return; f = f * .7 + (Math.hypot(a.x, a.y, a.z) - 9.8) * .3; const n = Date.now(); if (f > th && pv <= th && n - l > gap) { l = n; cb(); } pv = f; }; };
@@ -130,7 +138,8 @@ function renderCoach() {
 function coachHint() { $("#cgoh").textContent = { c: "Starts the whole workout with the camera counting. Nothing to choose.", g: "Starts the whole workout with the voice counting.", s: "Starts the whole workout. Hold the phone to your chest to count reps." }[MODE]; }
 $("#cgo").onclick = () => { coachStopAll(); startRun("main", { c: "cam", g: "guided", s: "sensor" }[MODE]); };
 $("#cflip").onclick = async () => { G.set("facing", G.get("facing", "user") === "user" ? "environment" : "user"); await Pose.start($("#v"), $("#cv"), coachFrame); };
-$("#cx").onchange = coachPick;
+$("#cx").onchange = () => { coachPick(); if (cg) { cg.stop(); cg = new SetGuard($("#cx").value, coachHooks); Object.assign(CR, { reps: 0, set: 1 }); coachUi(); } };
+$("#cm").onclick = () => { if (cg) cg.yes(); };
 $("#md").onclick = e => { const b = e.target.closest("[data-m]"); if (b) setMode(b.dataset.m); };
 $("#st").onclick = () => { if (MODE === "c") camRun ? camStop() : camStart(); else if (MODE === "s") mo ? moStop() : moStart(); else gt ? gStop() : gStart(); };
 $("#mn").onclick = coachRep;

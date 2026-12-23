@@ -5,7 +5,7 @@
 "use strict";
 
 const RUN = { steps: [], i: 0, ph: "", t: 0, rep: 0, sec: 0, side: 1, paused: false, timer: null, start: 0, wl: null, setsDone: 0,
-  cam: false, trk: null, rec: {}, thumbs: {}, ex: {}, lastRep: 0, nobody: 0, lastCue: "", sayT: 0, mode: "main", title: "", workT: 0, repT: 0 };
+  cam: false, trk: null, guard: null, rec: {}, thumbs: {}, ex: {}, sayT: 0, mode: "main", title: "", workT: 0, repT: 0 };
 
 function buildSteps(session, adj) {
   const steps = [];
@@ -19,7 +19,7 @@ function buildSteps(session, adj) {
 /* mode: "main", "rescue" (both count for the streak), "am" or "pm". */
 async function startRun(mode, how) {
   const session = sessionFor(mode, new Date().getDay()), adj = mode === "am" || mode === "pm" ? "n" : adjToday();
-  Object.assign(RUN, { steps: buildSteps(session, adj), mode, title: session.t, i: 0, paused: false, setsDone: 0, start: Date.now(), cam: false, trk: null, rec: {}, thumbs: {}, ex: {}, nobody: 0 });
+  Object.assign(RUN, { steps: buildSteps(session, adj), mode, title: session.t, i: 0, paused: false, setsDone: 0, start: Date.now(), cam: false, trk: null, guard: null, rec: {}, thumbs: {}, ex: {} });
   if (!RUN.steps.length) return;
   how = how || (S.get("cam", false) ? "cam" : "guided");
   RUN.sensor = how === "sensor" && await motionPerm();
@@ -47,45 +47,66 @@ const cur = () => RUN.steps[RUN.i];
 function cue(text, warn) {
   const c = $("#rcue"); if (!c) return;
   c.textContent = text; c.className = "cue" + (warn ? " warn" : "");
-  if (warn) Pose.flag();
 }
 function sayCool(m) { const n = Date.now(); if (n - RUN.sayT > 3500) { RUN.sayT = n; say(m); } }
 
-function beginStep(i) {
+/* kept = the guard from the rest period, when you skipped the rest by carrying on */
+function beginStep(i, kept) {
   RUN.i = i; const st = cur(); if (!st) return finishRun();
   const prev = RUN.steps[i - 1], isNew = !prev || prev.key !== st.key;
-  RUN.side = 1; RUN.rep = 0; RUN.sec = 0; RUN.trk = RUN.cam ? new FormTracker(st.n) : null; RUN.nobody = 0;
-  RUN.ph = "get"; RUN.t = isNew ? (i === 0 && RUN.cam ? 15 : 6) : 3;
+  RUN.side = 1; RUN.rep = 0; RUN.sec = 0; cue("", false);
+  if (RUN.guard && RUN.guard !== kept) RUN.guard.stop();
+  RUN.ph = "get"; RUN.t = isNew ? 6 : 3;
+  RUN.guard = RUN.cam ? kept || new SetGuard(st.n, guardHooks) : null; RUN.trk = RUN.guard && RUN.guard.trk;
+  if (kept) return;
   if (i === 0 && RUN.cam) say("Place your phone about two meters away so your whole body is in the picture. " + viewText(st.n));
   else if (isNew) say("Next: " + st.n + ". " + rxText(st) + ". " + (RUN.cam ? viewText(st.n) : ""));
   paint();
 }
 function startWork() {
-  const st = cur(); RUN.ph = "work"; RUN.rep = 0; RUN.sec = 0; RUN.t = st.unit === "s" ? st.amt : 0; RUN.lastRep = Date.now(); RUN.nobody = 0; RUN.workT = Date.now(); RUN.repT = 0;
-  if (RUN.cam) RUN.trk = new FormTracker(st.n);
-  say("Go"); beep(880, 160); paint();
+  const st = cur(); RUN.ph = "work"; RUN.rep = 0; RUN.sec = 0; RUN.t = st.unit === "s" ? st.amt : 0; RUN.workT = Date.now(); RUN.repT = 0;
+  if (!RUN.cam) { say("Go"); beep(880, 160); }
+  paint();
 }
+/* what happens when the camera coach (guard.js) notices something */
+const guardHooks = {
+  say: m => say(m),
+  tag: () => { const st = cur(); return !st || RUN.ph !== "work" ? "" : st.unit === "s" ? RUN.t + " s" : camJudges(st) ? RUN.rep + "/" + st.amt : ""; },
+  on(k, e) {
+    const st = cur(); if (!st) return;
+    if (k === "ask") { cue("Say yes, raise one hand, or tap the button", false); paint(); }
+    else if (k === "live") { beep(880, 160); if (RUN.ph === "get") startWork(); }
+    else if (k === "skiprest") { beginStep(RUN.i + 1, RUN.guard); startWork(); }
+    else if (k === "break") { cue(e + " Break added.", true); beep(440, 250); paint(); }
+    else if (k === "resume") { cue("Welcome back", false); beep(880, 160); paint(); }
+    else if (k === "depth") beep(1100, 60);
+    else if (k === "cue" || k === "partial") { if (st.unit === "s" && k === "partial") return; cue(e.text, true); sayCool(e.text); }
+    else if (k === "rep" && camJudges(st) && RUN.ph === "work") {
+      if (navigator.vibrate) navigator.vibrate(40);
+      RUN.rep++; RUN.repT = Date.now(); say(String(RUN.rep)); beep(700, 70); cue("Rep " + RUN.rep, false);
+      if (!RUN.thumbs[st.n]) RUN.thumbs[st.n] = Pose.snap(220);
+      paintBig(); if (RUN.rep >= st.amt) sideDone();
+    }
+  }
+};
 const camJudges = st => RUN.cam && st.unit === "r" && ["reps", "move"].includes(formKind(st.n));   /* the camera counts these reps */
 
 function tick() {
   if (RUN.paused || !cur()) return;
   const st = cur();
+  const waiting = RUN.cam && RUN.guard && RUN.guard.state !== "live";   /* camera: nothing runs until you are ready, or during a break */
   if (RUN.ph === "get") {
+    if (RUN.cam) return;
     RUN.t--;
     if (RUN.t > 0) { if (RUN.t <= 3) { say(String(RUN.t)); beep(520, 80); } paintBig(); } else startWork();
   } else if (RUN.ph === "work") {
+    if (waiting) return;
     if (st.unit === "s") {
       RUN.t--;
-      if (RUN.cam && RUN.trk && RUN.trk.cfg) {
-        const k = RUN.trk;
-        if (k.cfg.kind === "hold") { if (!k.bad && k.goodSecs > 0) cue("Good position", false); }
-        else if (k.movedAt != null && performance.now() - k.movedAt < 2500) cue("I can see you moving, keep going", false);
-        else if (st.amt - RUN.t > 4) cue("Make the movement bigger so I can see it", true);
-      }
       if (RUN.t > 0) { if (st.amt >= 20 && RUN.t === Math.floor(st.amt / 2)) say("Halfway"); else if (RUN.t <= 3) { say(String(RUN.t)); beep(520, 80); } paintBig(); }
       else sideDone();
     } else if (camJudges(st)) {
-      if (Date.now() - RUN.lastRep > 20000) { cue("I cannot see your reps. Check the camera, or tap Finish set by hand.", true); RUN.lastRep = Date.now(); }
+      /* onPose() counts these */
     } else if (sensorCounts(st)) {
       /* runMotion() counts these */
     } else {
@@ -93,7 +114,11 @@ function tick() {
       if (RUN.sec >= st.tempo) { RUN.sec = 0; RUN.rep++; say(String(RUN.rep)); beep(700, 70); paintBig(); if (RUN.rep >= st.amt) sideDone(); }
     }
   } else if (RUN.ph === "switch") {
-    RUN.t--; if (RUN.t > 0) paintBig(); else { RUN.side = 2; startWork(); }
+    RUN.t--; if (RUN.t > 0) paintBig(); else {
+      RUN.side = 2;
+      if (RUN.cam) { RUN.ph = "get"; RUN.guard = new SetGuard(st.n, guardHooks); RUN.trk = RUN.guard.trk; RUN.rep = 0; paint(); }
+      else startWork();
+    }
   } else if (RUN.ph === "rest") {
     RUN.t--;
     if (RUN.t > 0) { if (RUN.t <= 3) { say(String(RUN.t)); beep(520, 80); } else if (RUN.t % 15 === 0) say(RUN.t + " seconds"); paintBig(); }
@@ -119,28 +144,9 @@ function meter(k) {
 }
 /* ---- every camera frame arrives here ---- */
 function onPose(lm, t) {
-  const st = cur(); if (!st || !RUN.cam || RUN.paused) return;
-  if (RUN.ph !== "work" || !RUN.trk) {                                  /* getting into position or resting */
-    meter(null);
-    if (RUN.ph === "get") { const ok = lm && canSee(st.n, lm); const m = lm && Pose.framing(lm) || (ok ? "✓ I can see what I need" : showMe(st.n)); if (m !== RUN.lastCue) { RUN.lastCue = m; cue(m, false); } }
-    return;
-  }
-  const events = RUN.trk.frame(lm, t); meter(RUN.trk);
-  events.forEach(e => {
-    if (st.unit === "s" && (e.k === "rep" || e.k === "partial" || e.k === "depth")) return;
-    if (e.k === "nobody") { RUN.nobody++; if (RUN.nobody === 90) cue("I cannot see you. Step into the picture.", true); return; }
-    RUN.nobody = 0;
-    if (e.k === "hidden") { cue(e.text, false); sayCool(e.text); }
-    else if (e.k === "depth") cue("Good depth, now come up", false);
-    else if (e.k === "cue") { cue(e.text, true); sayCool(e.text); }
-    else if (e.k === "partial") { cue(e.text, true); sayCool(e.text); }
-    else if (e.k === "rep") {
-      if (navigator.vibrate) navigator.vibrate(40);
-      RUN.rep++; RUN.lastRep = RUN.repT = Date.now(); say(String(RUN.rep)); beep(700, 70); cue(e.clean ? "Rep " + RUN.rep + (formKind(st.n) === "reps" ? ", good form" : "") : "Rep " + RUN.rep + " counted, watch your form", !e.clean);
-      if (!RUN.thumbs[st.n]) RUN.thumbs[st.n] = Pose.snap(220);
-      paintBig(); if (RUN.rep >= st.amt) sideDone();
-    }
-  });
+  if (!cur() || !RUN.cam || RUN.paused || !RUN.guard || RUN.ph === "switch") return;
+  RUN.guard.frame(lm, t);
+  meter(RUN.guard.state === "live" ? RUN.guard.trk : null);
 }
 
 /* ---- keep the result of one set (or one side of a set) as proof ---- */
@@ -167,11 +173,14 @@ function logSet(st) {
 }
 function sideDone(byHand) {
   const st = cur(); recordSet(st, byHand);
+  if (RUN.guard) RUN.guard.stop();
   if (st.each && RUN.side === 1) { RUN.ph = "switch"; RUN.t = 4; say("Switch sides"); beep(440, 200); paint(); return; }
   RUN.setsDone++; logSet(st);
   const nxt = RUN.steps[RUN.i + 1]; if (!nxt) return finishRun();
   RUN.ph = "rest";
   RUN.t = st.last ? (st.kind === "block" ? +G.get("restEx", 0) || 20 : 8) : st.rest;
+  /* same exercise next: watch during the rest, a proper rep skips it */
+  RUN.guard = RUN.cam && nxt.key === st.key ? new SetGuard(nxt.n, guardHooks, "rest") : null;
   say(st.last ? "Exercise done. Rest." : "Set " + st.set + " done. Rest " + RUN.t + " seconds.");
   beep(440, 250); cue("", false); paint();
 }
@@ -234,6 +243,7 @@ async function finishRun() {
     const rec = buildProof(min);
     if (rec.ex.length) { addProof(rec); await saveThumbs(rec.d, RUN.thumbs); proofHtml = `<div class="card tl"><h3>What the camera saw</h3><p>${proofSummary(rec)}</p><ul class="pl">${proofLines(rec.ex)}</ul></div>`; }
   }
+  if (RUN.guard) RUN.guard.stop(); RUN.guard = null;
   Pose.stop(); $("#rcamwrap").hidden = true; cue("", false);
   const lines = Object.values(RUN.ex).map(e => {
     let extra = "";
@@ -256,7 +266,7 @@ async function finishRun() {
   $("#rclose").onclick = () => { closeRun(); syncWidget(); }; renderAll();
 }
 function closeRun() {
-  removeEventListener("devicemotion", runMotion); clearInterval(RUN.timer); unlock(); Pose.stop(); try { speechSynthesis.cancel(); } catch (e) {}
+  removeEventListener("devicemotion", runMotion); clearInterval(RUN.timer); unlock(); if (RUN.guard) RUN.guard.stop(); RUN.guard = null; Pose.stop(); try { speechSynthesis.cancel(); } catch (e) {}
   $("#run").hidden = true; $("#rcamwrap").hidden = true; document.body.classList.remove("noscroll"); restoreRunBody();
   if (window.RELOAD_LATER) location.reload();
 }
@@ -272,7 +282,7 @@ function restoreRunBody() {
 /* ---- drawing the screen ---- */
 function paintBig() {
   const st = cur(); if (!st) return; const b = $("#rbig"); if (!b) return;
-  b.textContent = RUN.ph === "work" && st.unit !== "s" ? RUN.rep : RUN.t;
+  b.textContent = RUN.ph === "work" && st.unit !== "s" ? RUN.rep : RUN.ph === "get" && RUN.cam ? "…" : RUN.t;
 }
 function paint() {
   const st = cur(); if (!st || !$("#rname")) return;
@@ -283,7 +293,7 @@ function paint() {
   $("#rtip").textContent = st.tip; $("#ryt").href = ytLink(st.n);
   const nx = RUN.steps[RUN.i + (RUN.ph === "rest" ? 1 : 0)], upcoming = RUN.steps.slice(RUN.i + 1).find(s => s.key !== st.key);
   $("#rnext").textContent = RUN.ph === "rest" && nx ? "Next: " + nx.n + " (set " + nx.set + ")" : upcoming ? "Then: " + upcoming.n : "This is the last exercise";
-  $("#rskip").textContent = RUN.ph === "rest" ? "Skip rest" : RUN.ph === "get" ? "Start now" : "Skip exercise";
+  $("#rskip").textContent = RUN.ph === "rest" ? "Skip rest" : RUN.ph === "get" ? (RUN.cam ? "Yes, I'm ready" : "Start now") : "Skip exercise";
   $("#rman").hidden = !(RUN.ph === "work" && (camJudges(st) || sensorCounts(st)));
   if ($("#rhard")) $("#rhard").hidden = st.kind === "warm" && RUN.ph === "rest";
   if ($("#rflip")) $("#rflip").hidden = !RUN.cam;
@@ -292,13 +302,19 @@ function paint() {
   $("#rbar").style.width = Math.round(RUN.i / RUN.steps.length * 100) + "%";
   $("#rcount").textContent = (RUN.i + 1) + " / " + RUN.steps.length;
   $("#rpause").textContent = RUN.paused ? "Resume" : "Pause";
-  if (RUN.cam && RUN.ph === "work" && $("#rcue").textContent === "") cue("Camera is watching your " + (formKind(st.n) === "hold" ? "position" : "movement"), false);
   if ($("#rmore")) $("#rmore").hidden = RUN.ph !== "rest";
   paintBig();
 }
 function bindRun() {
-  $("#rpause").onclick = () => { RUN.paused = !RUN.paused; if (RUN.paused) { try { speechSynthesis.cancel(); } catch (e) {} } paint(); };
-  $("#rskip").onclick = () => { if (RUN.ph === "get") startWork(); else skipStep(); };
+  $("#rpause").onclick = () => { RUN.paused = !RUN.paused; if (RUN.paused) { try { speechSynthesis.cancel(); } catch (e) {} if (RUN.guard) { RUN.guard.stop(); Pose.label(null); } }
+    else if (RUN.guard && RUN.ph !== "rest") RUN.guard.toSetup();          /* after Pause, check you are ready again */
+    paint(); };
+  $("#rskip").onclick = () => {
+    if (RUN.ph !== "get") return skipStep();
+    if (!RUN.guard) return startWork();
+    if (RUN.paused) return;
+    RUN.guard.yes();
+  };
   $("#rman").onclick = () => sideDone(true);
   if ($("#rhard")) $("#rhard").onclick = tooHard;
   if ($("#rsp")) {
