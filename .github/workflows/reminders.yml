@@ -1,0 +1,19 @@
+# Phone reminders. Times are UTC, which is Sierra Leone time. GitHub can be some minutes late.
+name: Shape reminders
+on:
+  schedule:
+    - cron: "50 6 * * *"    # morning warm-up
+    - cron: "45 15 * * *"   # workout
+    - cron: "50 20 * * *"   # bedtime
+  workflow_dispatch: {}     # lets you press "Run workflow" to test
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node push/send.mjs
+        env:
+          SHAPE_PUSH: ${{ secrets.SHAPE_PUSH }}

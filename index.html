@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0908">
+<title>Shape</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<header>
+  <div><h1 id="ttl">Shape</h1><p id="sub"></p></div>
+  </header>
+
+<main>
+  <section id="today"></section>
+  <section id="plan" hidden></section>
+
+  <section id="coach" hidden>
+    <h2>Coach</h2>
+    <div class="chips" id="md"><button data-m="g" class="on">Guided auto-count</button><button data-m="c">Camera</button><button data-m="s">Motion sensor</button></div>
+    <div class="card"><h3 id="ctoday">Today</h3><button class="b big" id="cgo">▶ Start today's workout</button><p class="mut" id="cgoh"></p></div>
+    <h3>Or practise one exercise</h3>
+    <label>Exercise<select id="cx"></select></label>
+    <p class="mut" id="ctip"></p>
+    <div class="row"><a id="cyt" class="lnk" target="_blank" rel="noopener">▶ Watch on YouTube</a></div>
+    <div class="row"><label class="grow">Sets<input id="nS" type="number" min="1" value="3"></label><label class="grow">Reps per set<input id="nR" type="number" min="1" value="12"></label><label class="grow">Seconds per rep<input id="tp" type="number" min="1" max="8" value="3"></label></div>
+    <div class="cam" id="cm" hidden><video id="v" playsinline muted></video><canvas id="cv"></canvas></div>
+    <div id="cdepth" class="depth" hidden><i></i></div>
+    <div id="fb">Pick an exercise, then press Start.</div>
+    <div class="stats"><div><big id="rc">0</big>reps</div><div><big id="sc">1</big>set</div><div><big id="an">-</big>angle</div></div>
+    <div class="row"><button class="b" id="st">Start</button><button class="alt" id="mn">+1 rep by hand</button><button class="alt" id="cflip" hidden>Flip camera</button></div>
+    <label class="rl"><input type="checkbox" id="vo" checked> Speak feedback</label>
+    <p class="mut" id="cmh" hidden>Camera setup: prop your phone or laptop about 2 m away so your whole body is in the picture, in good light.</p>
+  </section>
+
+  <section id="habits" hidden></section>
+  <section id="lib" hidden></section>
+  <section id="progress" hidden></section>
+  <section id="more" hidden></section>
+</main>
+
+<nav aria-label="Main">
+  <button data-t="today" class="on">Today</button>
+  <button data-t="plan">Plan</button>
+  <button data-t="coach">Coach</button>
+  <button data-t="habits">Habits</button>
+  <button data-t="lib">Library</button>
+  <button data-t="progress">Progress</button>
+  <button data-t="more">More</button>
+</nav>
+
+<!-- Guided workout screen -->
+<div id="run" role="dialog" aria-label="Guided workout" hidden>
+  <div class="rhead"><button class="alt sm" id="rexit">✕ Exit</button><span id="rcount" class="mut"></span></div>
+  <div class="bar rbarwrap"><i id="rbar" style="width:0"></i></div>
+  <div class="cam mini" id="rcamwrap" hidden><video id="rv" playsinline muted></video><canvas id="rcv"></canvas></div>
+  <div id="rdepth" class="depth" hidden><i></i></div>
+  <div id="rcue" class="cue" aria-live="polite"></div>
+  <div id="rbody">
+    <div id="rstage" class="mut"></div><h2 id="rname"></h2><div id="rbig" aria-live="polite"></div><div id="rsub"></div><p id="rtip" class="mut"></p>
+    <div class="row"><a id="ryt" class="lnk" target="_blank" rel="noopener">▶ Watch on YouTube</a></div>
+    <div class="row"><button class="alt" id="rpause">Pause</button><button class="alt" id="rman" hidden>Finish set by hand</button><button class="b" id="rskip">Skip</button></div><p id="rnext" class="mut"></p>
+  </div>
+</div>
+
+<div id="toast" role="status" hidden></div>
+
+<script src="js/exercises.js"></script>
+<script src="js/plan.js"></script>
+<script src="js/streak.js"></script>
+<script src="js/store.js"></script>
+<script src="js/notify.js"></script>
+<script src="js/workout.js"></script>
+<script src="js/camera.js"></script>
+<script src="js/form.js"></script>
+<script src="js/proof.js"></script>
+<script src="js/runner.js"></script>
+<script src="js/coach.js"></script>
+<script src="js/habits.js"></script>
+<script src="js/progress.js"></script>
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

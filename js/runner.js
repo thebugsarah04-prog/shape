@@ -1,0 +1,316 @@
+/* ==========================================================================
+   runner.js  -  the guided workout. Voice counts every rep, timers run the holds and rests.
+   With "Camera check" on, the camera counts the reps itself, judges the form, and keeps proof.
+   ========================================================================== */
+"use strict";
+
+const RUN = { steps: [], i: 0, ph: "", t: 0, rep: 0, sec: 0, side: 1, paused: false, timer: null, start: 0, wl: null, setsDone: 0,
+  cam: false, trk: null, rec: {}, thumbs: {}, ex: {}, lastRep: 0, nobody: 0, lastCue: "", sayT: 0, mode: "main", title: "", workT: 0, repT: 0 };
+
+function buildSteps(session, adj) {
+  const steps = [];
+  session.blocks.forEach((bl, bi) => bl.names.forEach((n, ei) => {
+    const r = rx(n, bl.kind, adj);
+    for (let s = 1; s <= r.sets; s++) steps.push(Object.assign({}, r, { set: s, last: s === r.sets, key: bi + "|" + ei, bh: bl.h }));
+  }));
+  return steps;
+}
+
+/* mode: "main", "rescue" (both count for the streak), "am" or "pm". */
+async function startRun(mode, how) {
+  const session = sessionFor(mode, new Date().getDay()), adj = mode === "am" || mode === "pm" ? "n" : adjToday();
+  Object.assign(RUN, { steps: buildSteps(session, adj), mode, title: session.t, i: 0, paused: false, setsDone: 0, start: Date.now(), cam: false, trk: null, rec: {}, thumbs: {}, ex: {}, nobody: 0 });
+  if (!RUN.steps.length) return;
+  how = how || (S.get("cam", false) ? "cam" : "guided");
+  RUN.sensor = how === "sensor" && await motionPerm();
+  if (how === "sensor" && !RUN.sensor) toast("Motion sensor is not available here, so reps are counted by voice instead.");
+  clearInterval(RUN.timer); restoreRunBody();
+  $("#run").hidden = false; document.body.classList.add("noscroll");
+  const want = how === "cam";
+  $("#rcamwrap").hidden = !want; cue(want ? "Starting the camera..." : "", false);
+  if (want) {
+    const r = await Pose.start($("#rv"), $("#rcv"), onPose);
+    if ($("#run").hidden) { Pose.stop(); return; }                     /* you left while the camera was loading */
+    if (r === "ok") RUN.cam = true;
+    else { $("#rcamwrap").hidden = true; toast(r === "camera" ? "Camera blocked. Workout continues without camera proof." : "The pose model could not load (it needs internet the first time). Workout continues without camera proof."); cue("", false); }
+  }
+  removeEventListener("devicemotion", runMotion); if (RUN.sensor) addEventListener("devicemotion", runMotion);
+  lockScreen(); say("Let's go. " + RUN.steps[0].n, true); beep(660, 200);
+  beginStep(0);
+  RUN.timer = setInterval(tick, 1000);
+}
+async function lockScreen() { try { if (G.get("wake", true) && navigator.wakeLock) RUN.wl = await navigator.wakeLock.request("screen"); } catch (e) {} }
+function unlock() { try { if (RUN.wl) RUN.wl.release(); } catch (e) {} RUN.wl = null; }
+const cur = () => RUN.steps[RUN.i];
+
+/* ---- the message line under the camera ---- */
+function cue(text, warn) {
+  const c = $("#rcue"); if (!c) return;
+  c.textContent = text; c.className = "cue" + (warn ? " warn" : "");
+  if (warn) Pose.flag();
+}
+function sayCool(m) { const n = Date.now(); if (n - RUN.sayT > 3500) { RUN.sayT = n; say(m); } }
+
+function beginStep(i) {
+  RUN.i = i; const st = cur(); if (!st) return finishRun();
+  const prev = RUN.steps[i - 1], isNew = !prev || prev.key !== st.key;
+  RUN.side = 1; RUN.rep = 0; RUN.sec = 0; RUN.trk = RUN.cam ? new FormTracker(st.n) : null; RUN.nobody = 0;
+  RUN.ph = "get"; RUN.t = isNew ? (i === 0 && RUN.cam ? 15 : 6) : 3;
+  if (i === 0 && RUN.cam) say("Place your phone about two meters away so your whole body is in the picture. " + viewText(st.n));
+  else if (isNew) say("Next: " + st.n + ". " + rxText(st) + ". " + (RUN.cam ? viewText(st.n) : ""));
+  paint();
+}
+function startWork() {
+  const st = cur(); RUN.ph = "work"; RUN.rep = 0; RUN.sec = 0; RUN.t = st.unit === "s" ? st.amt : 0; RUN.lastRep = Date.now(); RUN.nobody = 0; RUN.workT = Date.now(); RUN.repT = 0;
+  if (RUN.cam) RUN.trk = new FormTracker(st.n);
+  say("Go"); beep(880, 160); paint();
+}
+const camJudges = st => RUN.cam && st.unit === "r" && ["reps", "move"].includes(formKind(st.n));   /* the camera counts these reps */
+
+function tick() {
+  if (RUN.paused || !cur()) return;
+  const st = cur();
+  if (RUN.ph === "get") {
+    RUN.t--;
+    if (RUN.t > 0) { if (RUN.t <= 3) { say(String(RUN.t)); beep(520, 80); } paintBig(); } else startWork();
+  } else if (RUN.ph === "work") {
+    if (st.unit === "s") {
+      RUN.t--;
+      if (RUN.cam && RUN.trk && RUN.trk.cfg) {
+        const k = RUN.trk;
+        if (k.cfg.kind === "hold") { if (!k.bad && k.goodSecs > 0) cue("Good position", false); }
+        else if (k.movedAt != null && performance.now() - k.movedAt < 2500) cue("I can see you moving, keep going", false);
+        else if (st.amt - RUN.t > 4) cue("Make the movement bigger so I can see it", true);
+      }
+      if (RUN.t > 0) { if (st.amt >= 20 && RUN.t === Math.floor(st.amt / 2)) say("Halfway"); else if (RUN.t <= 3) { say(String(RUN.t)); beep(520, 80); } paintBig(); }
+      else sideDone();
+    } else if (camJudges(st)) {
+      if (Date.now() - RUN.lastRep > 20000) { cue("I cannot see your reps. Check the camera, or tap Finish set by hand.", true); RUN.lastRep = Date.now(); }
+    } else if (sensorCounts(st)) {
+      /* runMotion() counts these */
+    } else {
+      RUN.sec++;
+      if (RUN.sec >= st.tempo) { RUN.sec = 0; RUN.rep++; say(String(RUN.rep)); beep(700, 70); paintBig(); if (RUN.rep >= st.amt) sideDone(); }
+    }
+  } else if (RUN.ph === "switch") {
+    RUN.t--; if (RUN.t > 0) paintBig(); else { RUN.side = 2; startWork(); }
+  } else if (RUN.ph === "rest") {
+    RUN.t--;
+    if (RUN.t > 0) { if (RUN.t <= 3) { say(String(RUN.t)); beep(520, 80); } else if (RUN.t % 15 === 0) say(RUN.t + " seconds"); paintBig(); }
+    else beginStep(RUN.i + 1);
+  }
+}
+
+/* motion sensor: hold the phone to your chest, each bounce is a rep */
+const sensorCounts = st => RUN.sensor && st.unit === "r";
+let bounce = null;
+function runMotion(e) {
+  bounce = bounce || peak(1.2, 900, () => {
+    const st = cur(); if (!st || RUN.paused || RUN.ph !== "work" || !sensorCounts(st)) return;
+    RUN.rep++; say(String(RUN.rep)); beep(700, 70); paintBig(); if (RUN.rep >= st.amt) sideDone();
+  });
+  bounce(e);
+}
+/* ---- the depth meter under the camera ---- */
+function meter(k) {
+  const m = $("#rdepth"); if (!m) return;
+  m.hidden = !(k && k.cfg && k.cfg.kind === "reps" && RUN.ph === "work");
+  if (!m.hidden) { const p = Math.max(0, Math.min(1, k.p || 0)); m.firstElementChild.style.width = p * 100 + "%"; m.classList.toggle("full", p >= 1); }
+}
+/* ---- every camera frame arrives here ---- */
+function onPose(lm, t) {
+  const st = cur(); if (!st || !RUN.cam || RUN.paused) return;
+  if (RUN.ph !== "work" || !RUN.trk) {                                  /* getting into position or resting */
+    meter(null);
+    if (RUN.ph === "get") { const ok = lm && canSee(st.n, lm); const m = lm && Pose.framing(lm) || (ok ? "✓ I can see what I need" : showMe(st.n)); if (m !== RUN.lastCue) { RUN.lastCue = m; cue(m, false); } }
+    return;
+  }
+  const events = RUN.trk.frame(lm, t); meter(RUN.trk);
+  events.forEach(e => {
+    if (st.unit === "s" && (e.k === "rep" || e.k === "partial" || e.k === "depth")) return;
+    if (e.k === "nobody") { RUN.nobody++; if (RUN.nobody === 90) cue("I cannot see you. Step into the picture.", true); return; }
+    RUN.nobody = 0;
+    if (e.k === "hidden") { cue(e.text, false); sayCool(e.text); }
+    else if (e.k === "depth") cue("Good depth, now come up", false);
+    else if (e.k === "cue") { cue(e.text, true); sayCool(e.text); }
+    else if (e.k === "partial") { cue(e.text, true); sayCool(e.text); }
+    else if (e.k === "rep") {
+      if (navigator.vibrate) navigator.vibrate(40);
+      RUN.rep++; RUN.lastRep = RUN.repT = Date.now(); say(String(RUN.rep)); beep(700, 70); cue(e.clean ? "Rep " + RUN.rep + (formKind(st.n) === "reps" ? ", good form" : "") : "Rep " + RUN.rep + " counted, watch your form", !e.clean);
+      if (!RUN.thumbs[st.n]) RUN.thumbs[st.n] = Pose.snap(220);
+      paintBig(); if (RUN.rep >= st.amt) sideDone();
+    }
+  });
+}
+
+/* ---- keep the result of one set (or one side of a set) as proof ---- */
+function recordSet(st, byHand, skipped) {
+  if (!RUN.cam || !RUN.trk) return;
+  const s = RUN.trk.summary();
+  if (st.unit === "s" && s.mode !== "hold") s.mode = "active";        /* timed moves: seconds you were really moving */
+  else if (s.mode === "move") s.mode = "count";                      /* movements counted, depth not judged */
+  const e = RUN.rec[st.n] || (RUN.rec[st.n] = { n: st.n, mode: s.mode, unit: st.unit, target: 0, counted: 0, clean: 0, manual: 0, goodSecs: 0, totSecs: 0, seenPct: 0, seenN: 0, flags: {}, sets: 0, skipped: 0 });
+  const sides = 1, want = st.amt * sides;
+  e.sets++; e.target += want; if (skipped) e.skipped++;
+  if (s.mode === "reps" || s.mode === "count") { e.counted += s.counted; e.clean += s.clean; e.manual += byHand ? Math.max(0, want - s.counted) : 0; }
+  else if (s.mode === "hold" || s.mode === "active") { e.goodSecs += s.mode === "hold" ? s.goodSecs : s.activeSecs; e.totSecs += Math.min(s.totSecs, want); }
+  else { e.seenPct += s.seenPct; e.seenN++; }
+  Object.keys(s.flags).forEach(f => e.flags[f] = (e.flags[f] || 0) + s.flags[f]);
+  if (!RUN.thumbs[st.n] && s.seenPct > 50) RUN.thumbs[st.n] = Pose.snap(220);
+}
+
+/* what you actually did, for the feedback at the end */
+function logSet(st) {
+  const e = RUN.ex[st.n] || (RUN.ex[st.n] = { n: st.n, unit: st.unit, sets: 0, amt: 0, pace: [] });
+  e.sets++; e.amt += st.amt;
+  if (camJudges(st) && RUN.rep >= 3 && RUN.repT) e.pace.push((RUN.repT - RUN.workT) / 1000 / RUN.rep);
+}
+function sideDone(byHand) {
+  const st = cur(); recordSet(st, byHand);
+  if (st.each && RUN.side === 1) { RUN.ph = "switch"; RUN.t = 4; say("Switch sides"); beep(440, 200); paint(); return; }
+  RUN.setsDone++; logSet(st);
+  const nxt = RUN.steps[RUN.i + 1]; if (!nxt) return finishRun();
+  RUN.ph = "rest";
+  RUN.t = st.last ? (st.kind === "block" ? +G.get("restEx", 0) || 20 : 8) : st.rest;
+  say(st.last ? "Exercise done. Rest." : "Set " + st.set + " done. Rest " + RUN.t + " seconds.");
+  beep(440, 250); cue("", false); paint();
+}
+/* Swap the exercise you are on for an easier one, right now, and remember it. */
+function tooHard() {
+  const st = cur(); if (!st) return;
+  const easy = easierThan(st.n, RUN.steps.map(s => s.n));
+  if (easy === st.n) { toast("There is no easier one of this kind. Use Skip, or do fewer reps."); return; }
+  setHard(st.n, true);
+  const r = rx(easy, st.kind, RUN.mode === "am" || RUN.mode === "pm" ? "n" : adjToday());
+  RUN.steps.forEach((s, j) => { if (j >= RUN.i && s.key === st.key) RUN.steps[j] = Object.assign({}, s, r, { sets: s.sets, set: s.set, last: s.last }); });
+  toast(st.n + " saved for later. Now: " + easy);
+  beginStep(RUN.i);
+  say("Easier one. " + easy, true);
+}
+/* More or fewer sets and reps for the exercise you are on, applied straight away. */
+function changeRx(ds, da) {
+  const st = cur(); if (!st) return;
+  if (ds < 0 && st.sets <= st.set) { toast("You are already on set " + st.set + "."); return; }
+  const adj = RUN.mode === "am" || RUN.mode === "pm" ? "n" : adjToday(), old = rx(st.n, st.kind, adj);
+  if (da < 0 && old.amt + da < (st.unit === "s" ? 5 : 3)) return;
+  addOwn(st.n, ds, da);
+  const r = rx(st.n, st.kind, adj), first = RUN.steps.findIndex(s => s.key === st.key), count = RUN.steps.filter(s => s.key === st.key).length;
+  const sets = Math.max(1, st.sets + r.sets - old.sets), amt = st.amt + r.amt - old.amt;
+  const list = [];
+  for (let n = 1; n <= sets; n++) list.push(Object.assign({}, st, { amt, sets, set: n, last: n === sets }));
+  RUN.steps.splice(first, count, ...list);
+  if (RUN.ph === "work" && st.unit === "s") RUN.t = Math.max(1, RUN.t + amt - st.amt);
+  toast(st.n + ": " + rxText(cur()));
+  paint();
+}
+function skipStep() {
+  const st = cur(); if (!st) return;
+  if (RUN.ph === "rest") { beginStep(RUN.i + 1); return; }
+  if (RUN.ph === "work") recordSet(st, false, true);
+  let j = RUN.i + 1; while (RUN.steps[j] && RUN.steps[j].key === st.key) j++;
+  if (!RUN.steps[j]) return finishRun();
+  beginStep(j);
+}
+
+/* ---- the end: show the result and save the proof ---- */
+function proofLines(ex) {
+  return ex.map(e => {
+    let r;
+    if (e.mode === "count") r = `${e.counted} of ${e.target} movements counted${e.manual ? `, ${e.manual} by hand` : ""}`;
+    else if (e.mode === "active") r = `moving for ${Math.round(e.goodSecs)} of ${Math.round(e.target)} sec`;
+    else if (e.mode === "reps") r = `${e.counted} of ${e.target} reps seen${e.manual ? `, ${e.manual} by hand` : ""}${e.counted ? `, ${e.clean} clean` : ""}`;
+    else if (e.mode === "hold") r = `${Math.round(e.goodSecs)} of ${Math.round(e.target)} sec in a good position`;
+    else r = `in view ${e.seenN ? Math.round(e.seenPct / e.seenN) : 0}% of the time`;
+    return `<li><b>${esc(e.n)}</b><span>${r}</span></li>`;
+  }).join("");
+}
+/* Sets planned per step list, and how many were really finished. */
+async function finishRun() {
+  clearInterval(RUN.timer); unlock();
+  const min = Math.max(1, Math.round((Date.now() - RUN.start) / 6e4)), planned = RUN.steps.length;
+  const counts = RUN.setsDone >= Math.ceil(planned * .6), main = RUN.mode === "main" || RUN.mode === "rescue";
+  let proofHtml = "";
+  if (RUN.cam) {
+    const rec = buildProof(min);
+    if (rec.ex.length) { addProof(rec); await saveThumbs(rec.d, RUN.thumbs); proofHtml = `<div class="card tl"><h3>What the camera saw</h3><p>${proofSummary(rec)}</p><ul class="pl">${proofLines(rec.ex)}</ul></div>`; }
+  }
+  Pose.stop(); $("#rcamwrap").hidden = true; cue("", false);
+  const lines = Object.values(RUN.ex).map(e => {
+    let extra = "";
+    if (e.pace.length) {
+      const now = e.pace.reduce((a, b) => a + b, 0) / e.pace.length, all = S.get("pace", {}), h = all[e.n] || [], last = h[h.length - 1];
+      extra = ` · ${now.toFixed(1)} s per rep${last ? ` (last time ${last.s} s)` : ""}`;
+      all[e.n] = h.filter(x => x.d !== tdy()).concat({ d: tdy(), s: +now.toFixed(1) }).slice(-20); S.set("pace", all);
+    }
+    return `<li><b>${esc(e.n)}</b><span>${e.sets} sets · ${e.unit === "s" ? fmtSecs(e.amt) : e.amt + " reps"}${extra}</span></li>`;
+  }).join("");
+  if (counts) markDone(RUN.mode, min, RUN.setsDone, planned);
+  say(counts ? "Workout complete. Great work!" : "Session ended.", true); beep(990, 400);
+  const i = info(), [face, msg] = mood(i), tip = formTip();
+  $("#rbody").innerHTML = `<div class="face">${face}</div><h2>${counts ? "Session complete" : "Not counted this time"}</h2><p class="big">${min} min · ${RUN.setsDone} of ${planned} sets</p>
+    <p>${counts ? msg : "Finish at least 60% of the sets for it to count. The short version is there for low days."}</p>
+    <div class="card tl"><h3>Your sets and reps</h3><ul class="pl">${lines || "<li>No finished sets.</li>"}</ul></div>${proofHtml}${tip && RUN.cam ? `<p><b>${esc(tip)}</b></p>` : ""}
+    ${main && counts ? `<div class="card"><h3>How was it?</h3><div class="row"><button class="alt" data-feel="0.05">Too easy</button><button class="alt" data-feel="0">Just right</button><button class="alt" data-feel="-0.05">Too hard</button></div></div>` : ""}
+    <p class="mut">Streak: ${i.streak} · This week: ${i.inWeek} of ${TARGET}</p><div class="row"><button class="b" id="rclose">Close</button></div>`;
+  $$("[data-feel]").forEach(b => b.onclick = () => { setFactor(+b.dataset.feel); toast("Noted. Your next workout uses this."); $$("[data-feel]").forEach(x => x.disabled = true); });
+  $("#rclose").onclick = () => { closeRun(); syncWidget(); }; renderAll();
+}
+function closeRun() {
+  removeEventListener("devicemotion", runMotion); clearInterval(RUN.timer); unlock(); Pose.stop(); try { speechSynthesis.cancel(); } catch (e) {}
+  $("#run").hidden = true; $("#rcamwrap").hidden = true; document.body.classList.remove("noscroll"); restoreRunBody();
+  if (window.RELOAD_LATER) location.reload();
+}
+function restoreRunBody() {
+  $("#rbody").innerHTML = `<div id="rstage" class="mut"></div><h2 id="rname"></h2><div id="rbig" aria-live="polite"></div><div id="rsub"></div><p id="rtip" class="mut"></p>
+  <div class="row"><a id="ryt" class="lnk" target="_blank" rel="noopener">▶ Watch on YouTube</a></div>
+  <div class="row"><button class="alt" id="rpause">Pause</button><button class="alt" id="rman" hidden>Finish set by hand</button><button class="alt" id="rmore" hidden>+15 s rest</button><button class="b" id="rskip">Skip</button></div><p id="rnext" class="mut"></p>
+  <div class="row"><button class="alt sm" id="rsm">− Set</button><button class="alt sm" id="rsp">+ Set</button><button class="alt sm" id="ram">− Reps</button><button class="alt sm" id="rap">+ Reps</button></div>
+  <div class="row"><button class="alt sm" id="rhard">Too hard for me</button><button class="alt sm" id="rflip" hidden>Flip camera</button></div>`;
+  bindRun();
+}
+
+/* ---- drawing the screen ---- */
+function paintBig() {
+  const st = cur(); if (!st) return; const b = $("#rbig"); if (!b) return;
+  b.textContent = RUN.ph === "work" && st.unit !== "s" ? RUN.rep : RUN.t;
+}
+function paint() {
+  const st = cur(); if (!st || !$("#rname")) return;
+  const labels = { get: "GET READY", work: RUN.side === 2 ? "GO · SECOND SIDE" : "GO", switch: "SWITCH SIDES", rest: "REST" };
+  $("#rstage").textContent = st.bh.toUpperCase() + " · " + labels[RUN.ph];
+  $("#rname").textContent = st.n;
+  $("#rsub").textContent = `Set ${st.set} of ${st.sets} · ${st.unit === "s" ? fmtSecs(st.amt) : st.amt + " reps"}${st.each ? " each side" : ""}`;
+  $("#rtip").textContent = st.tip; $("#ryt").href = ytLink(st.n);
+  const nx = RUN.steps[RUN.i + (RUN.ph === "rest" ? 1 : 0)], upcoming = RUN.steps.slice(RUN.i + 1).find(s => s.key !== st.key);
+  $("#rnext").textContent = RUN.ph === "rest" && nx ? "Next: " + nx.n + " (set " + nx.set + ")" : upcoming ? "Then: " + upcoming.n : "This is the last exercise";
+  $("#rskip").textContent = RUN.ph === "rest" ? "Skip rest" : RUN.ph === "get" ? "Start now" : "Skip exercise";
+  $("#rman").hidden = !(RUN.ph === "work" && (camJudges(st) || sensorCounts(st)));
+  if ($("#rhard")) $("#rhard").hidden = st.kind === "warm" && RUN.ph === "rest";
+  if ($("#rflip")) $("#rflip").hidden = !RUN.cam;
+  if ($("#rap")) { const u = st.unit === "s" ? " Secs" : " Reps"; $("#ram").textContent = "−" + u; $("#rap").textContent = "+" + u; }
+  if (RUN.ph !== "work") meter(null);
+  $("#rbar").style.width = Math.round(RUN.i / RUN.steps.length * 100) + "%";
+  $("#rcount").textContent = (RUN.i + 1) + " / " + RUN.steps.length;
+  $("#rpause").textContent = RUN.paused ? "Resume" : "Pause";
+  if (RUN.cam && RUN.ph === "work" && $("#rcue").textContent === "") cue("Camera is watching your " + (formKind(st.n) === "hold" ? "position" : "movement"), false);
+  if ($("#rmore")) $("#rmore").hidden = RUN.ph !== "rest";
+  paintBig();
+}
+function bindRun() {
+  $("#rpause").onclick = () => { RUN.paused = !RUN.paused; if (RUN.paused) { try { speechSynthesis.cancel(); } catch (e) {} } paint(); };
+  $("#rskip").onclick = () => { if (RUN.ph === "get") startWork(); else skipStep(); };
+  $("#rman").onclick = () => sideDone(true);
+  if ($("#rhard")) $("#rhard").onclick = tooHard;
+  if ($("#rsp")) {
+    const step = () => cur().unit === "s" ? 5 : 2;                     /* 2 reps or 5 seconds a tap */
+    $("#rsm").onclick = () => changeRx(-1, 0); $("#rsp").onclick = () => changeRx(1, 0);
+    $("#ram").onclick = () => changeRx(0, -step()); $("#rap").onclick = () => changeRx(0, step());
+  }
+  if ($("#rflip")) $("#rflip").onclick = async () => { G.set("facing", G.get("facing", "user") === "user" ? "environment" : "user"); await Pose.start($("#rv"), $("#rcv"), onPose); };
+  if ($("#rmore")) $("#rmore").onclick = () => { RUN.t += 15; paintBig(); };
+}
+$("#rexit").onclick = () => {
+  if ($("#rclose")) return closeRun();
+  if (confirm("Stop now? It counts only if you finished at least 60% of the sets.")) RUN.setsDone >= Math.ceil(RUN.steps.length * .6) ? finishRun() : closeRun();
+};
+bindRun();
