@@ -292,6 +292,7 @@ async function finishRun() {
     <p>${counts ? msg : "Finish at least 60% of the sets for it to count. The short version is there for low days."}</p>
     <div class="card tl"><h3>Your sets and reps</h3><ul class="pl">${lines || "<li>No finished sets.</li>"}</ul></div>${proofHtml}${tip && RUN.cam ? `<p><b>${esc(tip)}</b></p>` : ""}
     ${main && counts ? `<div class="card"><h3>How was it?</h3><div class="row"><button class="alt" data-feel="0.05">Too easy</button><button class="alt" data-feel="0">Just right</button><button class="alt" data-feel="-0.05">Too hard</button></div></div>` : ""}
+    ${main && counts ? '<div class="row"><button class="alt" data-act="showpass">Show workout pass</button></div>' : ""}
     <p class="mut">Streak: ${i.streak} · This week: ${i.inWeek} of ${TARGET}</p><div class="row"><button class="b" id="rclose">Close</button></div>`;
   $$("[data-feel]").forEach(b => b.onclick = () => { setFactor(+b.dataset.feel); toast("Noted. Your next workout uses this."); $$("[data-feel]").forEach(x => x.disabled = true); });
   $("#rclose").onclick = () => { closeRun(); syncWidget(); }; renderAll();
@@ -370,7 +371,7 @@ function bindRun() {
   if ($("#rmore")) $("#rmore").onclick = () => { RUN.t += 15; paintBig(); };
 }
 $("#rexit").onclick = () => {
-  if ($("#rclose")) return closeRun();
+  if ($("#rclose")) return $("#rclose").click();          /* same as Close, so the widget updates too */
   saveRun();
   if (RUN.setsDone >= Math.ceil(RUN.steps.length * .6) && confirm("Finish now and count it? Cancel keeps your place for later.")) return finishRun();
   closeRun(); toast("Your place is saved. Press Start to carry on.");

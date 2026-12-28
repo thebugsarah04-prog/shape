@@ -26,6 +26,8 @@ function renderMore() {
     <div class="row"><button class="b" id="push">Set up phone alerts</button><button class="alt" id="test">Send a test now</button></div>
     <div ${pushSecret ? "" : "hidden"}><label>Your secret. In GitHub add it as SHAPE_PUSH. Do not share it.<textarea id="sec" rows="4" readonly>${esc(pushSecret)}</textarea></label><button class="alt sm" id="copysec">Copy secret</button></div>
     <div class="row"><button class="alt sm" id="ics">Backup plan: add workouts to phone calendar</button></div></div>
+  <div class="card"><h3>Link my phone and laptop</h3><p class="mut">Type the same secret word on both. It signs your workout passes, so only real ones are accepted.</p>
+    <label>Secret word<input type="text" id="pairw" autocomplete="off" value="${esc(G.get("pair", ""))}" placeholder="6 letters or more"></label></div>
   <div class="card"><h3>What you have at home</h3>${[["D", "Water bottles, backpack or dumbbells"], ["C", "Sturdy chair or step"], ["W", "Free wall"], ["P", "Pull-up bar"]].map(([k, n]) => `<label class="rl"><input type="checkbox" data-eq="${k}" ${eq[k] ? "checked" : ""}> ${n}</label>`).join("")}</div>
   <div class="card"><h3>Goals</h3>
     <div class="row"><label class="grow">Start weight (kg)<input type="number" step="0.1" data-g="gs" value="${g.start ?? ""}"></label><label class="grow">Goal weight (kg)<input type="number" step="0.1" data-g="gt" value="${g.target ?? ""}"></label><label class="grow">Height (cm)<input type="number" data-g="ht" value="${g.height ?? ""}"></label></div>
@@ -37,7 +39,6 @@ function renderMore() {
     <label class="rl"><input type="checkbox" data-s="voice" ${G.get("voice", true) ? "checked" : ""}> Voice counting and prompts</label>
     <label class="rl"><input type="checkbox" data-s="beep" ${G.get("beep", true) ? "checked" : ""}> Beeps</label>
     <label class="rl"><input type="checkbox" data-s="wake" ${G.get("wake", true) ? "checked" : ""}> Keep the screen on during a workout</label>
-    <label class="rl"><input type="checkbox" data-g="needproof" ${S.get("needproof", false) ? "checked" : ""}> Strict mode: no "I trained without the app" button</label>
     <div class="row"><label class="grow">Theme<select data-s="theme"><option value="dark" ${theme === "dark" ? "selected" : ""}>Dark</option><option value="light" ${theme === "light" ? "selected" : ""}>Light</option></select></label>
     <label class="grow">Text size<select data-s="fs">${[[.9, "Small"], [1, "Normal"], [1.15, "Large"], [1.3, "Extra large"]].map(([v, n]) => `<option value="${v}" ${+G.get("fs", 1) === v ? "selected" : ""}>${n}</option>`).join("")}</select></label></div></div>
   <div class="card"><h3>Backup</h3><p class="mut">Your data lives only on this device. Phone and laptop do not sync: to move it, back up on one and restore on the other.</p><div class="row"><button class="b sm" id="bk">Backup</button><label class="alt sm filebtn">Restore<input type="file" id="rs" accept=".json,application/json" hidden></label><button class="alt sm" id="csv">CSV for Excel</button></div></div>
@@ -60,6 +61,7 @@ function bindMore() {
     const k = i.dataset.s, v = i.type === "checkbox" ? i.checked : ["fs", "rest", "restEx"].includes(k) ? +i.value : i.value;
     G.set(k, v); applyLook(); if (k === "rest") renderAll();
   });
+  $("#pairw").onchange = e => { const v = e.target.value.trim(); if (v.length < 6) return toast("Use 6 letters or more."); G.set("pair", v); toast("Secret word saved"); };
   $("#wsync").onclick = () => { G.set("widget", true); syncWidget(); renderMore(); };
   $("#push").onclick = async () => { try { pushSecret = await setupPhoneAlerts(); renderMore(); toast("Now add the secret in GitHub."); } catch (e) { alert(e.message); } };
   $("#test").onclick = async () => { try { if (await Notification.requestPermission() !== "granted") return toast("Notifications are blocked."); const [f, m] = mood(info()); notify(f + " Shape test", m); } catch (e) { toast("Notifications are not available here."); } };

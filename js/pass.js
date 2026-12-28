@@ -1,0 +1,101 @@
+/* ==========================================================================
+   pass.js  -  the "workout pass". A finished workout gives a QR code and a serial number.
+   Screenshot it and add it on your other device: that day then counts there too.
+   Only passes signed with YOUR secret word are accepted (set the same word on both devices,
+   under More). The word stays on your devices. It is never in the code on GitHub.
+   ========================================================================== */
+"use strict";
+
+const QR_MAKE = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js";
+const QR_READ = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js";
+const loadScript = src => new Promise((ok, fail) => {
+  if ($(`script[src="${src}"]`)) return ok();
+  const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); fail(new Error("no internet")); };
+  document.head.appendChild(s);
+});
+
+const pairWord = () => G.get("pair", "");
+async function sign(text) {
+  const enc = new TextEncoder(), key = await crypto.subtle.importKey("raw", enc.encode(pairWord()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(text)))).slice(0, 5).map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+const short = d => d.replace(/-/g, ""), long = d => d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6);
+/* SHAPE-day-sets-planned-minutes-programmeStart-signature */
+async function makePass(log) {
+  const body = ["SHAPE", short(log.d), log.sets, log.planned, log.min, short(startDate())].join("-");
+  return body + "-" + await sign(body);
+}
+/* the newest finished workout from the last 7 days that has real sets */
+const lastLog = () => S.get("logs", []).filter(l => l.sets > 0 && dayDiff(l.d, tdy()) < 7).sort((a, b) => a.d < b.d ? 1 : -1)[0];
+
+/* check a pass and count it. Returns the message to show. */
+async function usePass(text) {
+  if (!pairWord()) return "First set your secret word under More (the same word on both devices).";
+  const m = String(text).toUpperCase().match(/SHAPE-(\d{8})-(\d+)-(\d+)-(\d+)-(\d{8})-([0-9A-F]{10})/);
+  if (!m) return "That is not a workout pass.";
+  const [all, day, sets, planned, min, start, sig] = m;
+  if (await sign(all.slice(0, -11)) !== sig) return "Rejected. The pass was changed, or the secret word on this device is different.";
+  const d = long(day), age = dayDiff(d, tdy());
+  if (age < 0 || age > 6) return "Rejected. That pass is from " + d + ". Passes work for 7 days.";
+  if (isDone(d)) return "Already counted: " + d + " is done on this device.";
+  if (long(start) < startDate()) S.set("sd", long(start));            /* so both devices count the same weeks */
+  S.set("done", S.get("done", []).concat(d));
+  S.set("logs", S.get("logs", []).filter(l => l.d !== d).concat({ d, min: +min, sets: +sets, planned: +planned, stage: stageNo(), adj: "n" }));
+  dropRun("main"); dropRun("rescue");
+  checkBadges(true); renderAll();
+  return "Accepted ✓ Your workout of " + d + " now counts here (" + sets + " of " + planned + " sets).";
+}
+
+/* read the QR code out of a screenshot */
+async function readShot(file) {
+  await loadScript(QR_READ);
+  const img = await createImageBitmap(file);
+  for (const size of [1600, 1000, 2400]) {                            /* big screenshots read better at some sizes */
+    const k = Math.min(1, size / Math.max(img.width, img.height)), c = document.createElement("canvas");
+    c.width = img.width * k; c.height = img.height * k;
+    const x = c.getContext("2d"); x.drawImage(img, 0, 0, c.width, c.height);
+    const found = jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+    if (found) return found.data;
+  }
+  return "";
+}
+
+/* ---- the window ---- */
+function passWindow(html) {
+  let el = $("#pass");
+  if (!el) { el = document.createElement("div"); el.id = "pass"; el.setAttribute("role", "dialog"); document.body.appendChild(el); }
+  el.innerHTML = `<div class="card">${html}<div class="row"><button class="b" id="pclose">Done</button></div></div>`;
+  el.hidden = false;
+  $("#pclose").onclick = () => { el.hidden = true; syncWidget(); };      /* a tap, so Android lets the widget update */
+}
+async function showPass() {
+  const log = lastLog();
+  if (!log) return toast("Finish a workout first.");
+  if (!pairWord()) return toast("First set your secret word under More.");
+  const code = await makePass(log);
+  let qr = "";
+  try { await loadScript(QR_MAKE); const q = qrcode(0, "M"); q.addData(code, "Alphanumeric"); q.make(); qr = q.createDataURL(8, 32); } catch (e) {}
+  passWindow(`<h3>Workout pass · ${log.d}</h3><p>${log.sets} of ${log.planned} sets, ${log.min} min</p>
+    ${qr ? `<img src="${qr}" alt="QR code">` : "<p class='mut'>The QR picture needs internet the first time. The serial number works without it.</p>"}
+    <p class="serial">${code}</p><p class="mut">Screenshot this, then add it on your other device.</p>`);
+}
+function passCard() {
+  return `<div class="card"><h3>Workout pass</h3>
+    ${lastLog() ? '<div class="row"><button class="b sm" data-act="showpass">Show my pass</button></div>' : ""}
+    <p class="mut">Trained on your other device? Add its pass here.</p>
+    <div class="row"><label class="alt sm filebtn">Choose screenshot<input type="file" accept="image/*" id="pshot" hidden></label></div>
+    <div class="row"><input id="pcode" class="fld" placeholder="or type the serial number" aria-label="Serial number"><button class="alt sm" data-act="usepass">Add</button></div></div>`;
+}
+document.addEventListener("click", async e => {
+  const a = e.target.closest("[data-act]"); if (!a) return;
+  if (a.dataset.act === "showpass") showPass();
+  else if (a.dataset.act === "usepass") passWindow("<p>" + esc(await usePass($("#pcode").value)) + "</p>");
+});
+document.addEventListener("change", async e => {
+  if (e.target.id !== "pshot" || !e.target.files[0]) return;
+  let msg;
+  try { const code = await readShot(e.target.files[0]); msg = code ? await usePass(code) : "I could not find a QR code in that picture. Type the serial number instead."; }
+  catch (x) { msg = "Could not read the picture. It needs internet the first time. You can type the serial number instead."; }
+  e.target.value = "";
+  passWindow("<p>" + esc(msg) + "</p>");
+});

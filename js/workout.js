@@ -51,7 +51,8 @@ function renderToday() {
   <div class="row"><button class="b big" data-act="start" data-mode="main">▶ ${savedRun("main") ? "Continue workout" : "Start workout"}</button></div>
   <div class="row"><button class="alt big" data-act="start" data-mode="rescue">Low day? Do the short version (${estMin(sessionFor("rescue", dow), adj)} min)</button></div>
   ${session.blocks.map(b => blockCard(b, adj, dow)).join("")}
-  <div class="row"><button class="alt" data-act="done">${done ? "Done today. Undo" : "I trained without the app"}</button></div>`;
+  ${passCard()}
+  ${done ? '<div class="row"><button class="alt" data-act="undo">Done today. Undo</button></div>' : ""}`;
 }
 /* a workout you started today and did not finish */
 function resumeCards() {
@@ -129,12 +130,7 @@ document.addEventListener("click", e => {
   else if (act === "adj") { const m = S.get("adj", {}); m[tdy()] = a.dataset.k; S.set("adj", m); renderToday(); appendTodayExtras(); }
   else if (act === "start") startRun(a.dataset.mode);
   else if (act === "restart") { if (confirm("Throw away your saved place and start again?")) { dropRun(a.dataset.mode); renderAll(); } }
-  else if (act === "done") {
-    if (isDone(tdy())) unmarkDone();
-    else if (S.get("needproof", false)) { toast("Camera proof is on. Use Start workout."); return; }
-    else if (confirm("Be honest: did you really train today?")) markDone("main", 20, 0, 0);
-    renderAll(); syncWidget();
-  }
+  else if (act === "undo") { if (confirm("Remove today's workout?")) { unmarkDone(); renderAll(); syncWidget(); } }
   else if (act === "libg") { LIBG = a.dataset.f; renderLib(); }
   else if (act === "hard") { const n = a.dataset.n, on = !isHard(n); setHard(n, on); renderAll(); toast(on ? n + " saved for later. An easier one takes its place." : n + " is back in your plan."); }
   else if (act === "libf") { LIBF = a.dataset.f; renderLib(); }
