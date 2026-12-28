@@ -101,9 +101,11 @@ async function camStart() {
   const f = $("#fb");
     f.textContent = "Starting the camera. The first time it also loads the pose model..."; f.className = "";
   cg = new SetGuard($("#cx").value, coachHooks); Object.assign(CR, { reps: 0, set: 1 }); coachUi();
+  camRun = 1; coachLbl();                                   /* so leaving this tab while it loads also switches the camera off */
   const r = await Pose.start($("#v"), $("#cv"), coachFrame);
-  if (r !== "ok") { cg = null; f.textContent = r === "camera" ? "Camera is blocked. Allow camera access in your browser, or count by hand with the +1 button." : "The pose model could not load. Check your internet (it is needed the first time), or count by hand with +1."; f.className = "w"; return; }
-  camRun = 1; $("#cflip").hidden = false; coachLbl(); f.textContent = "Get into the start position and hold still."; f.className = "";
+  if (r === "gone") return;
+  if (r !== "ok") { cg = null; camRun = 0; coachLbl(); f.textContent = r === "camera" ? "Camera is blocked. Allow camera access in your browser, or count by hand with the +1 button." : "The pose model could not load. Check your internet (it is needed the first time), or count by hand with +1."; f.className = "w"; return; }
+  $("#cflip").hidden = false; f.textContent = "Get into the start position and hold still."; f.className = "";
 }
 function camStop() { $("#cflip").hidden = $("#cdepth").hidden = true; camRun = 0; if (cg) cg.stop(); cg = null; Pose.stop(); coachLbl(); }
 

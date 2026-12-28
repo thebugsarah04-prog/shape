@@ -13,6 +13,7 @@ const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[
 
 const Pose = {
   model: null, video: null, canvas: null, handler: null, running: false, lastTime: -1, hint: null,
+  raf: 0, watch: null, frameAt: 0, errors: 0, fixing: false, gen: 0,
 
   /* Load the pose model. "full" is more accurate, "lite" is faster. If the better one cannot load
      (or the phone is too slow for it) we fall back to lite, which always worked before.
@@ -33,35 +34,68 @@ const Pose = {
   },
 
   /* Start. handler(landmarks, timeMs) is called for every frame (landmarks is null when nobody is seen).
-     Returns "ok", "camera" (camera blocked) or "model" (model could not load). */
+     Returns "ok", "camera" (camera blocked), "model" (model could not load)
+     or "gone" (you stopped or restarted it while it was still loading). */
   async start(video, canvas, handler) {
     Pose.stop();
     Pose.video = video; Pose.canvas = canvas; Pose.handler = handler;
-    try {
-      video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: G.get("facing", "user"), width: 640, height: 480 }, audio: false });
-      await video.play();
-      video.parentElement.style.aspectRatio = video.videoWidth + " / " + video.videoHeight;
-      video.parentElement.style.setProperty("--ar", video.videoWidth / video.videoHeight);
-    } catch (e) { Pose.stop(); return "camera"; }
-    try { await Pose.load(); } catch (e) { Pose.stop(); return "model"; }
-    Pose.running = true; Pose.lastTime = -1; Pose.smooth = []; Pose.cost = []; Pose.frames = 0; requestAnimationFrame(Pose.loop);
+    const gen = Pose.gen;
+    try { await Pose.open(); } catch (e) { if (gen !== Pose.gen) return "gone"; Pose.stop(); return "camera"; }
+    if (gen !== Pose.gen) return "gone";
+    try { await Pose.load(); } catch (e) { if (gen !== Pose.gen) return "gone"; Pose.stop(); return "model"; }
+    if (gen !== Pose.gen) return "gone";
+    Pose.running = true; Pose.lastTime = -1; Pose.smooth = []; Pose.cost = []; Pose.frames = 0; Pose.errors = 0; Pose.frameAt = Date.now();
+    Pose.raf = requestAnimationFrame(Pose.loop); Pose.watch = setInterval(Pose.check, 1500);
     return "ok";
   },
 
+  /* Get the camera picture flowing into the video box. */
+  async open() {
+    const video = Pose.video, gen = Pose.gen;
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: G.get("facing", "user"), width: 640, height: 480 }, audio: false });
+    if (gen !== Pose.gen) return stream.getTracks().forEach(t => t.stop());   /* stopped while opening */
+    video.srcObject = stream;
+    await video.play();
+    video.parentElement.style.aspectRatio = video.videoWidth + " / " + video.videoHeight;
+    video.parentElement.style.setProperty("--ar", video.videoWidth / video.videoHeight);
+  },
+
+  /* The next frame is booked FIRST, so one error can never freeze the skeleton. */
   loop() {
     if (!Pose.running) return;
+    Pose.raf = requestAnimationFrame(Pose.loop);
     const v = Pose.video;
-    if (v.currentTime !== Pose.lastTime && v.videoWidth) {
-      Pose.lastTime = v.currentTime;
+    if (v.currentTime === Pose.lastTime || !v.videoWidth) return;
+    Pose.lastTime = v.currentTime; Pose.frameAt = Date.now();
+    try {
       let lm = null;
       const t0 = performance.now();
-      try { const r = Pose.model.detectForVideo(v, t0); lm = r.landmarks && r.landmarks[0] || null; } catch (e) {}
+      try { const r = Pose.model.detectForVideo(v, t0); lm = r.landmarks && r.landmarks[0] || null; Pose.errors = 0; }
+      catch (e) { if (++Pose.errors === 20) Pose.reload(); }
       Pose.watchSpeed(performance.now() - t0);
       lm = Pose.steady(lm, t0);
       Pose.draw(lm);
       Pose.feed(lm);
-    }
-    requestAnimationFrame(Pose.loop);
+    } catch (e) { console.error(e); }
+  },
+
+  /* Watchdog: if the picture stops arriving (screen dimmed, another app took the camera), reopen it. */
+  async check() {
+    if (!Pose.running || Pose.fixing || document.hidden || Date.now() - Pose.frameAt < 4000) return;
+    Pose.fixing = true;
+    try {
+      const old = Pose.video.srcObject; if (old) old.getTracks().forEach(t => t.stop());
+      await Pose.open(); toast("Camera restarted.");
+    } catch (e) { toast("The camera stopped. Refresh the page: your place is saved."); }
+    Pose.frameAt = Date.now(); Pose.fixing = false;
+  },
+
+  /* The pose model itself broke (phone ran short of memory): start a fresh, lighter one. */
+  async reload() {
+    Pose.slow = true; const old = Pose.model;
+    Pose.kind = null;
+    try { await Pose.load("lite"); if (old) old.close(); } catch (e) { toast("The camera coach stopped. Refresh the page: your place is saved."); }
+    Pose.errors = 0;
   },
 
   /* If frames take too long with the big model, change to the fast one. */
@@ -108,7 +142,7 @@ const Pose = {
 
   draw(lm) {
     const c = Pose.canvas, v = Pose.video; if (!c) return;
-    c.width = v.videoWidth; c.height = v.videoHeight;
+    if (c.width !== v.videoWidth || c.height !== v.videoHeight) { c.width = v.videoWidth; c.height = v.videoHeight; }
     const h = Pose.hint;                                   /* set by guard.js: the words and green / red */
     Pose.label(h);
     const x = c.getContext("2d"); x.clearRect(0, 0, c.width, c.height);
@@ -140,7 +174,7 @@ const Pose = {
   },
 
   stop() {
-    Pose.running = false;
+    Pose.gen++; Pose.running = false; cancelAnimationFrame(Pose.raf); clearInterval(Pose.watch);
     const v = Pose.video;
     if (v && v.srcObject) v.srcObject.getTracks().forEach(t => t.stop());
     if (v) v.srcObject = null;

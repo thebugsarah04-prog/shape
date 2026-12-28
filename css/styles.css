@@ -106,3 +106,6 @@ ul.pl{margin:6px 0}ul.pl li{display:flex;justify-content:space-between;gap:10px;
 .depth{height:14px;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:6px auto;max-width:420px}
 .depth i{display:block;height:100%;width:0;background:var(--ac);transition:width .08s linear}.depth.full i{background:#6fd08c}
 .mlab{flex-basis:100%;margin-top:6px}
+/* how-to demo before each exercise */
+.demo canvas{width:100%;max-width:320px;height:auto;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.demo p{font-weight:600;color:var(--ac2);max-width:420px;margin:4px auto}

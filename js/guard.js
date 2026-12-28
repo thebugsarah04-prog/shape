@@ -62,7 +62,7 @@ class SetGuard {
     return (up(15) && down(16)) || (up(16) && down(15));
   }
 
-  toSetup() { Ears.stop(); this.state = "setup"; this.since = {}; this.trail = []; }
+  toSetup() { this.dead = false; Ears.stop(); this.state = "setup"; this.since = {}; this.trail = []; }
   ask() {
     this.state = "ask"; this.since = {};
     this.hooks.say("Are you ready? Say yes, or raise one hand."); this.hooks.on("ask");
@@ -74,7 +74,7 @@ class SetGuard {
     Ears.stop(); this.state = "ready"; this.since = {}; this.trail = []; this.hooks.say("Okay. Get into position.");
   }
   go(event) {
-    Ears.stop(); this.state = "live"; this.since = {}; this.trk.begin();
+    this.dead = false; Ears.stop(); this.state = "live"; this.since = {}; this.trk.begin();
     this.lastRep = this.lastMove = this.now; this.show("Go", true);
     this.hooks.on(event || "live");
   }
@@ -83,7 +83,7 @@ class SetGuard {
     this.hooks.say(why + " Taking a break. Do a rep, or say yes, when you are ready."); this.hooks.on("break", why);
     Ears.start(() => this.yes());
   }
-  stop() { Ears.stop(); Pose.hint = null; }
+  stop() { this.dead = true; Ears.stop(); Pose.hint = null; }
 
   frame(lm, t) {
     this.now = t;
@@ -94,7 +94,8 @@ class SetGuard {
       if (!sees) { this.held("still", false); this.held("any", false); return this.show(there ? showMe(this.name) : "Step into the picture", false); }
       const pos = this.startOk(lm), type = this.trk.cfg && this.trk.cfg.type;
       const a = this.held("still", still && pos), b = this.held("any", still);
-      if (a > WAIT.still || b > 6000) return this.ask();        /* 6 s of stillness is enough even if the angle looks unusual */
+      const talking = window.speechSynthesis && speechSynthesis.speaking && b < 15000;   /* let the how-to finish */
+      if (!talking && (a > WAIT.still || b > 6000)) return this.ask();        /* 6 s of stillness is enough even if the angle looks unusual */
       if (!pos) this.show(STANDING.includes(type) ? "Stand up straight" : "Get into the start position", false);
       else this.show(still ? "Good. Hold still..." : "Hold still", still);
     } else if (this.state === "ask") {
@@ -115,7 +116,7 @@ class SetGuard {
       if (e.k === "rep") { this.lastRep = this.lastMove = t; }
       if (e.k !== "nobody" && e.k !== "hidden") this.hooks.on(e.k, e);
     });
-    if (this.state !== "live") return;
+    if (this.state !== "live" || this.dead) return;        /* the set just ended */
     if (this.trk.moving || !still) this.lastMove = t;
     if (this.held("gone", !sees) > WAIT.gone) return this.takeBreak("I cannot see you.");
     if (!sees) return this.show(there ? showMe(this.name) : "Step into the picture", false);

@@ -47,10 +47,20 @@ function renderToday() {
   <div class="card"><h3>How do you feel?</h3><div class="chips" id="adjc">${Object.keys(ADJ).map(k => `<button data-act="adj" data-k="${k}" class="${k === adj ? "on" : ""}">${ADJ[k].n}${k === "l" ? ": sore or tired" : k === "n" ? ": good" : ": strong"}</button>`).join("")}</div>
     <label class="rl"><input type="checkbox" data-act="cam" ${S.get("cam", false) ? "checked" : ""}> Camera counts my reps and checks my form</label>
     <p class="mut">${camNote()}</p></div>
-  <div class="row"><button class="b big" data-act="start" data-mode="main">▶ Start workout</button></div>
+  ${resumeCards()}
+  <div class="row"><button class="b big" data-act="start" data-mode="main">▶ ${savedRun("main") ? "Continue workout" : "Start workout"}</button></div>
   <div class="row"><button class="alt big" data-act="start" data-mode="rescue">Low day? Do the short version (${estMin(sessionFor("rescue", dow), adj)} min)</button></div>
   ${session.blocks.map(b => blockCard(b, adj, dow)).join("")}
   <div class="row"><button class="alt" data-act="done">${done ? "Done today. Undo" : "I trained without the app"}</button></div>`;
+}
+/* a workout you started today and did not finish */
+function resumeCards() {
+  const names = { main: "workout", rescue: "short version", am: "morning session", pm: "bedtime session" };
+  return Object.keys(names).map(m => {
+    const x = savedRun(m); if (!x) return "";
+    return `<div class="card"><h3>Your ${names[m]} is waiting</h3><p>${esc(x.steps[x.i].n)}, set ${x.steps[x.i].set}. ${x.setsDone} of ${x.steps.length} sets done.</p>
+      <div class="row"><button class="b" data-act="start" data-mode="${m}">▶ Carry on</button><button class="alt" data-act="restart" data-mode="${m}">Start over</button></div></div>`;
+  }).join("");
 }
 function camNote() {
   return `The camera follows every exercise and only asks to see the body parts that move. It says when to face it or turn side-on. Prop the phone about 2 m away in good light. Nothing is uploaded.`;
@@ -118,6 +128,7 @@ document.addEventListener("click", e => {
   else if (act === "coach") { $("#cx").value = a.dataset.n; coachPick(); showTab("coach"); }
   else if (act === "adj") { const m = S.get("adj", {}); m[tdy()] = a.dataset.k; S.set("adj", m); renderToday(); appendTodayExtras(); }
   else if (act === "start") startRun(a.dataset.mode);
+  else if (act === "restart") { if (confirm("Throw away your saved place and start again?")) { dropRun(a.dataset.mode); renderAll(); } }
   else if (act === "done") {
     if (isDone(tdy())) unmarkDone();
     else if (S.get("needproof", false)) { toast("Camera proof is on. Use Start workout."); return; }

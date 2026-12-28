@@ -22,17 +22,42 @@ function streakInfo(start, done, today) {
   return { streak, week, inWeek, need, daysLeft, weeksWon, counts, doneToday, idle, lost: need > daysLeft };
 }
 
-/* The longer you stay away, the stronger the face. [days away, face, words] */
-const AWAY = [[28, "👻", "I have become a ghost waiting for you."], [21, "🪦", "Three weeks. Here lies your streak."], [14, "💀", "Two weeks without you."],
-  [7, "👿", "A whole week. I am furious."], [6, "🤬", "Six days, Sarah. SIX."], [5, "😡", "Five days. I am really angry now."],
-  [4, "😠", "Four days. This is not the plan."], [3, "😢", "Three days. I am crying over here."], [2, "🥺", "Two days. Please come back."]];
+/* ---- Your coach's face. The longer you stay away, the stronger it gets.
+   Each row: [face, line, line...]. A different line is used on different days. Add your own lines freely. ---- */
+const AWAY = [
+  [28, "👻", "I have become a ghost waiting for you.", "Boo. Remember me? Your workout."],
+  [21, "🪦", "Three weeks. Here lies your streak.", "I brought flowers for your streak."],
+  [14, "💀", "Two weeks without you.", "I am just bones now, Sarah."],
+  [7,  "👿", "A whole week. I am furious.", "Seven days. You and I need to talk."],
+  [6,  "🤬", "Six days, Sarah. SIX.", "Six days. I have no polite words left."],
+  [5,  "😡", "Five days. I am really angry now.", "Five days. The mat is collecting dust."],
+  [4,  "😠", "Four days. This is not the plan.", "Four days. I am not smiling."],
+  [3,  "😢", "Three days. I am crying over here.", "Three days. Was it something I said?"],
+  [2,  "🥺", "Two days. Please come back.", "I saved your spot. Come today?"]
+];
+const FACES = {
+  trophy:  ["🏆", "Week complete. You did it.", "Five out of five. Take a bow."],
+  done:    ["🤩", "Done today. I am so proud.", "You showed up. That is the whole secret."],
+  fire:    ["🥳", "Done today, and your streak is on fire.", "Look at you. Unstoppable."],
+  bonus:   ["😎", "Week complete. Anything more is a bonus.", "You have earned your rest."],
+  lost:    ["😞", "This week cannot reach 5 any more. Train anyway, the habit still counts.", "New week soon. One workout today keeps you warm."],
+  today:   ["😨", "No rest days left this week. Today matters.", "It is now or the streak. Let us go."],
+  late:    ["😰", "The day is nearly over and we have not trained.", "Evening already. Even the short version counts."],
+  nudge:   ["😏", "Afternoon. Your mat is looking at you.", "I am waiting. Patiently. Mostly."],
+  morning: ["🌞", "Good morning. Today is a good day to move.", "New day. Shall we?"],
+  calm:    ["🙂", "Ready when you are.", "Small steps still count."]
+};
 
-function mood(i) {
-  if (i.doneToday) return i.need ? ["🤩", `Done today. ${i.inWeek} of ${TARGET} this week.`] : ["🏆", "Week complete. You did it."];
-  if (!i.need) return ["😎", "Week complete. Anything more is a bonus."];
+/* hour is only passed by tests; normally it is the time on your device */
+function mood(i, hour = new Date().getHours()) {
+  const turn = Math.floor(Date.now() / 864e5);
+  const pick = (row, extra = "") => [row[0], row[1 + turn % (row.length - 1)] + extra];
+  const left = ` ${i.need} more this week, ${i.daysLeft} day${i.daysLeft === 1 ? "" : "s"} to do it.`;
+  if (i.doneToday) return !i.need ? pick(FACES.trophy) : pick(i.streak >= 10 ? FACES.fire : FACES.done, left);
+  if (!i.need) return pick(FACES.bonus);
   const away = AWAY.find(a => i.idle >= a[0]);
-  if (away) return [away[1], away[2] + " The short version is enough today."];
-  if (i.lost) return ["😞", "This week cannot reach 5 any more. Train anyway, the habit still counts."];
-  if (i.need === i.daysLeft) return ["😨", "No rest days left this week. Today matters."];
-  return ["🙂", `${i.need} more this week. You have ${i.daysLeft} days.`];
+  if (away) return pick(away.slice(1), " The short version is enough today.");
+  if (i.lost) return pick(FACES.lost);
+  if (i.need === i.daysLeft) return pick(FACES.today);
+  return pick(hour >= 18 ? FACES.late : hour >= 12 ? FACES.nudge : hour >= 5 ? FACES.morning : FACES.calm, left);
 }

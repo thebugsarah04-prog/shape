@@ -66,7 +66,7 @@ function bindMore() {
   const cs = $("#copysec"); if (cs) cs.onclick = () => { navigator.clipboard.writeText(pushSecret).then(() => toast("Copied")).catch(() => { $("#sec").select(); }); };
   $("#ics").onclick = () => { download("shape-week.ics", buildIcs(), "text/calendar"); toast("Calendar file downloaded"); };
   $("#pasum").onclick = () => { try { navigator.clipboard.writeText(JSON.stringify(ShapeAPI.snapshot(), null, 2)); toast("Summary copied"); } catch (e) { toast("Copy is not available here"); } };
-  $("#upd").onclick = async () => { try { const r = await navigator.serviceWorker.getRegistration(); if (r) { await r.update(); toast("Checked. If an update exists it loads now."); } else toast("Updates work when the app is opened from its web link."); } catch (e) { toast("Could not check right now."); } };
+  $("#upd").onclick = () => checkForUpdate();
   $("#bk").onclick = () => { G.set("lastbk", Date.now()); const o = {}; LS.keys().filter(k => k !== "shape.g.push").forEach(k => o[k] = localStorage.getItem(k)); download("shape-backup-" + tdy() + ".json", JSON.stringify(o), "application/json"); };
   $("#rs").onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -116,10 +116,10 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && td
 applyLook(); startDate(); stageState(); advanceStage(); renderCoach(); setMode("g"); renderAll(); showTab("today"); reviewLastWeek();
 /* Shortcuts from a long press on the app icon */
 const go = new URLSearchParams(location.search).get("go");
-if (["main", "am", "pm"].includes(go)) startRun(go);
+if (["main", "am", "pm"].includes(go)) { history.replaceState(null, "", location.pathname); startRun(go); }   /* a refresh must not start it twice */
 /* Offline copy and automatic updates. A new version reloads the page, but never in the middle of a workout. */
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   let hadWorker = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js").then(r => r.update().catch(() => {})).catch(() => {});
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!hadWorker) { hadWorker = true; return; } if ($("#run").hidden) location.reload(); else window.RELOAD_LATER = true; });
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!hadWorker) { hadWorker = true; return; } if (typeof Update !== "undefined" && Update.installing) return; if ($("#run").hidden) location.reload(); else window.RELOAD_LATER = true; });
 }
