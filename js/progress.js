@@ -73,8 +73,8 @@ function bmiNote() {
 /* ---------- calendar ---------- */
 function calendarHtml() {
   const base = new Date(); base.setDate(1); base.setMonth(base.getMonth() + CAL_OFF);
-  const y = base.getFullYear(), m = base.getMonth(), first = (new Date(y, m, 1).getDay() + 6) % 7, n = new Date(y, m + 1, 0).getDate(), did = new Set(done()), sd = startDate();
-  let cells = ["M", "T", "W", "T", "F", "S", "S"].map(c => `<div class="cl h">${c}</div>`).join("") + '<div class="cl"></div>'.repeat(first);
+  const y = base.getFullYear(), m = base.getMonth(), first = new Date(y, m, 1).getDay(), n = new Date(y, m + 1, 0).getDate(), did = new Set(done()), sd = startDate();
+  let cells = ["S", "M", "T", "W", "T", "F", "S"].map(c => `<div class="cl h">${c}</div>`).join("") + '<div class="cl"></div>'.repeat(first);
   for (let d = 1; d <= n; d++) {
     const dt = new Date(y, m, d), k = ymd(dt), cls = did.has(k) ? "dn" : isTrainDay(dt.getDay()) && k >= sd && k < tdy() ? "ms" : isTrainDay(dt.getDay()) && k >= tdy() ? "sc" : "";
     cells += `<div class="cl ${cls} ${k === tdy() ? "td" : ""}" title="${k}">${d}</div>`;
@@ -85,7 +85,7 @@ function calendarHtml() {
 
 /* ---------- weekly report ---------- */
 function weeklyReport() {
-  const i = info(), first = addDays(parseYmd(startDate()), i.week * 7), from = ymd(first), to = ymd(addDays(first, 6));
+  const i = info(), first = parseYmd(sundayOf(tdy())), from = ymd(first), to = ymd(addDays(first, 6));
   const logs = S.get("logs", []).filter(l => l.d >= from && l.d <= to), min = logs.reduce((a, l) => a + (l.min || 0), 0);
   const count = key => S.get(key, []).filter(d => d >= from && d <= to).length;
   const wt = S.get("w", []).slice(-1)[0];

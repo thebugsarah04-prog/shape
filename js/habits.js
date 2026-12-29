@@ -5,9 +5,9 @@
 
 const SUGARS = ["Soft drink", "Malt drink", "Sweet tea or coffee", "Juice", "Sweets", "Pastry or cake"];
 const sugarLimit = () => +S.get("sl", 7);
-/* sugar over the 7 days that end "back" weeks ago (your weeks start on your start date) */
+/* sugar over the 7 days that end "back" weeks ago (weeks run Sunday to Saturday) */
 function sugarWeek(back) {
-  const log = S.get("sugar", {}), w = Math.floor(dayDiff(startDate(), tdy()) / 7) - back, first = addDays(parseYmd(startDate()), w * 7);
+  const log = S.get("sugar", {}), first = addDays(parseYmd(sundayOf(tdy())), -7 * back);
   let n = 0; for (let i = 0; i < 7; i++) n += (log[ymd(addDays(first, i))] || []).length;
   return n;
 }

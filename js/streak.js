@@ -1,14 +1,18 @@
 /* ==========================================================================
    streak.js  -  streak rules and your mood face. Used by the app AND by sw.js
    (so phone notifications know your streak). No screen code here.
-   Your week = 7 days counted from your start date.
+   Your week runs Sunday to Saturday.
    ========================================================================== */
 "use strict";
 
 const TARGET = 5;
 const dayDiff = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5);
 
-function streakInfo(start, done, today) {
+/* the Sunday that begins the week containing this day */
+const sundayOf = d => new Date(Date.parse(d + "T00:00:00Z") - new Date(d + "T00:00:00Z").getUTCDay() * 864e5).toISOString().slice(0, 10);
+
+function streakInfo(begin, done, today) {
+  const start = sundayOf(begin);                  /* every week is counted from a Sunday */
   const counts = {};
   new Set(done).forEach(d => { const w = Math.floor(dayDiff(start, d) / 7); if (w >= 0) counts[w] = (counts[w] || 0) + 1; });
   const age = Math.max(0, dayDiff(start, today)), week = Math.floor(age / 7), inWeek = counts[week] || 0;
@@ -18,7 +22,7 @@ function streakInfo(start, done, today) {
   const doneToday = done.includes(today);
   const daysLeft = 7 - (age % 7) - (doneToday ? 1 : 0), need = Math.max(0, TARGET - inWeek);
   const past = done.filter(d => d <= today).sort();
-  const idle = past.length ? dayDiff(past[past.length - 1], today) : age;
+  const idle = past.length ? dayDiff(past[past.length - 1], today) : Math.max(0, dayDiff(begin, today));
   return { streak, week, inWeek, need, daysLeft, weeksWon, counts, doneToday, idle, lost: need > daysLeft };
 }
 

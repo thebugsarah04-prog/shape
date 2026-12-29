@@ -26,7 +26,7 @@ const tdy = () => ymd(new Date());
 const parseYmd = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const DAYS = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-const WEEK_ORDER = [1,2,3,4,5,6,0];
+const WEEK_ORDER = [0,1,2,3,4,5,6];      /* Sunday to Saturday */
 const fmtSecs = s => s >= 60 ? Math.floor(s / 60) + " min" + (s % 60 ? " " + (s % 60) + " s" : "") : s + " sec";
 const fmtTime = t => { const [h, m] = t.split(":").map(Number); return (h % 12 || 12) + ":" + pad(m) + (h < 12 ? " am" : " pm"); };
 

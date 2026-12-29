@@ -27,7 +27,7 @@ function saveState() {
 /* Hand your streak to the Android widget app. Android only allows this straight after a tap. */
 function syncWidget() {
   if (!G.get("widget", false) || !/Android/i.test(navigator.userAgent)) return;
-  const q = new URLSearchParams({ start: startDate(), done: S.get("done", []).join(","), url: location.href.split("?")[0] });
+  const q = new URLSearchParams({ start: sundayOf(startDate()), done: S.get("done", []).join(","), url: location.href.split("?")[0] });
   location.href = "shapewidget://sync?" + q;
 }
 
