@@ -4,6 +4,8 @@
 "use strict";
 
 const SUGARS = ["Soft drink", "Malt drink", "Sweet tea or coffee", "Juice", "Sweets", "Pastry or cake"];
+/* the built-in choices plus your own */
+const sugarList = () => SUGARS.concat(S.get("sugars", []));
 const sugarLimit = () => +S.get("sl", 7);
 /* sugar over the 7 days that end "back" weeks ago (weeks run Sunday to Saturday) */
 function sugarWeek(back) {
@@ -15,7 +17,9 @@ function sugarCard() {
   const today = S.get("sugar", {})[tdy()] || [], n = sugarWeek(0), lim = sugarLimit();
   return `<div class="card"><h3>Sugar this week</h3><p><b>${n}</b> of ${lim} allowed. Last week: ${sugarWeek(1)}.</p><div class="bar ${n > lim ? "over" : ""}"><i style="width:${Math.min(100, lim ? n / lim * 100 : n ? 100 : 0)}%"></i></div>
     <p class="mut">Tap each time you have one.${today.length ? " Today: " + esc(today.join(", ")) + "." : " Nothing today."}</p>
-    <div class="chips wrap">${SUGARS.map(s => `<button data-act="sugar" data-s="${s}">+ ${s}</button>`).join("")}</div>
+    <div class="chips wrap">${sugarList().map(s => `<button data-act="sugar" data-s="${esc(s)}">+ ${esc(s)}</button>`).join("")}</div>
+    <div class="row"><input type="text" class="fld grow newsugar" maxlength="30" placeholder="Add your own, e.g. Tea" aria-label="New sugar item"><button class="alt sm" data-act="addsugar">Add</button></div>
+    ${S.get("sugars", []).length ? `<div class="chips wrap">${S.get("sugars", []).map(s => `<button data-act="delsugar" data-s="${esc(s)}" aria-label="Remove ${esc(s)}">✕ ${esc(s)}</button>`).join("")}</div>` : ""}
     ${today.length ? '<button class="alt sm" data-act="unsugar">Undo last</button>' : ""}</div>`;
 }
 
@@ -50,7 +54,14 @@ function renderHabits() {
 
 document.addEventListener("click", e => {
   const a = e.target.closest("[data-act]"); if (!a) return;
-  const act = a.dataset.act; if (!["water", "sugar", "unsugar"].includes(act)) return;
+  const act = a.dataset.act;
+  if (act === "addsugar" || act === "delsugar") {                     /* your own list; adding one does not count it */
+    const name = act === "addsugar" ? $(".newsugar", a.parentElement).value.trim() : a.dataset.s; if (!name) return toast("Type a name first.");
+    const own = S.get("sugars", []).filter(s => s !== name);
+    if (act === "addsugar" && !SUGARS.includes(name)) own.push(name);
+    S.set("sugars", own); renderHabits(); renderToday(); appendTodayExtras(); return;
+  }
+  if (!["water", "sugar", "unsugar"].includes(act)) return;
   const key = act === "water" ? "water" : "sugar", o = S.get(key, {});
   if (act === "water") o[tdy()] = Math.max(0, (o[tdy()] || 0) + +a.dataset.n);
   else o[tdy()] = act === "sugar" ? (o[tdy()] || []).concat(a.dataset.s) : (o[tdy()] || []).slice(0, -1);

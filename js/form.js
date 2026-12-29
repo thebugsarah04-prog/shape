@@ -50,7 +50,9 @@ const FORM_TYPES = {
   lunge: { kind: "reps", s: 165, t: 110, low: "Lower your back knee",
     measure(lm) { const c = pickSides(lm, ["h", "k", "a"], "min"); if (!c) return null;
       const a = Math.min(...c.map(o => fAngle(lm[o.p.h], lm[o.p.k], lm[o.p.a])));
-      return { a, flags: leanOf(lm, c[0].p) > 30 ? ["Stay tall, chest up"] : [] }; } },
+      const flags = leanOf(lm, c[0].p) > 30 ? ["Stay tall, chest up"] : [], p = c[0].p;
+      if (a < 130 && lm[27].visibility > .5 && lm[28].visibility > .5 && Math.abs(lm[27].x - lm[28].x) < .45 * (fDist(lm[p.h], lm[p.k]) + fDist(lm[p.k], lm[p.a]))) flags.push("Take a longer step");
+      return { a, flags }; } },
   pushup: { kind: "reps", s: 160, t: 100, low: "Chest lower",
     measure(lm) { const c = pickSides(lm, ["s", "e", "w"], "best"); if (!c) return null; const p = c[0].p;
       const a = fAngle(lm[p.s], lm[p.e], lm[p.w]), flags = [];
@@ -305,6 +307,7 @@ class FormTracker {
       if (++this.half >= c.per) { this.half = 0; this.reps++; this.clean++; ev.push({ k: "rep", clean: true, n: this.reps }); }
     }
     this.hint = t - this.swingAt > 3500 ? { text: "Make the movement bigger", good: false } : { text: "Good, keep moving", good: true };
+    if (!this.hint.good && t - (this.bigAt || 0) > 8000) { this.bigAt = t; ev.push({ k: "cue", text: "Make the movement bigger", warn: true }); }
     if (this.movedAt != null && t - this.movedAt < 2000) this.activeSecs += dt;
     return ev;
   }
@@ -349,6 +352,8 @@ class FormTracker {
       this.drop = Math.max(this.drop, (hip.y - this.base.y) / this.base.leg);
       if (!TRAVELS.test(this.name)) this.moved = Math.max(this.moved, Math.abs(foot.x - this.base.x) / this.base.leg);
     }
+    /* coming back up before you were low (or high) enough: say so straight away */
+    if (!this.hit && this.maxP >= .55 && p < this.maxP - .2 && !this.said.has("short")) { this.said.add("short"); ev.push({ k: "cue", text: c.low, warn: true }); }
     m.flags.forEach(f => {
       this.badFor[f] = (this.badFor[f] || 0) + dt;
       if (this.badFor[f] >= .4 && !this.said.has(f)) { this.said.add(f); ev.push({ k: "cue", text: f, warn: true }); }

@@ -1,7 +1,8 @@
 /* ==========================================================================
    guard.js  -  the "coach in person". It decides WHEN reps may be counted.
+     stance-> (standing moves, first set) checks how wide your feet are and tells you to fix it
      setup -> waits until it can see you, in the start position, standing still
-     ask   -> "Are you ready?"  Answer by saying yes, raising one hand, or tapping
+     ask   -> "Are you ready?"  Answer by saying yes, waving, or tapping
      ready -> you said yes; waits for you to settle, then says Go
      live  -> only now does form.js count reps
      break -> you stopped or walked off. One proper rep (or yes) carries on
@@ -10,7 +11,7 @@
    ========================================================================== */
 "use strict";
 
-const WAIT = { still: 1800, settle: 800, hand: 600, stopped: 8000, noRep: 18000, gone: 4000, badHold: 8000 };
+const WAIT = { still: 1800, settle: 800, stance: 1200, stanceMax: 30000, stopped: 8000, noRep: 18000, gone: 4000, badHold: 8000 };
 const STANDING = ["squat", "lunge", "sidelunge", "kneeup", "kick", "curl", "raise", "jacks"];
 
 /* ---- hearing "yes" (Chrome needs internet for this; hand and button work without) ---- */
@@ -32,6 +33,35 @@ const Ears = {
   },
   stop() { const r = Ears.rec; Ears.rec = Ears.on = null; if (r) try { r.abort(); } catch (e) {} }
 };
+
+/* ---- how wide your feet should be, as ankle distance compared with shoulder width ---- */
+const STANCES = {
+  hip:      { min: .45, max: 1.15, say: "hip-width apart" },
+  shoulder: { min: .8,  max: 1.6,  say: "shoulder-width apart" },
+  wide:     { min: 1.6, max: 2.9,  say: "wide apart, toes turned out" },
+  narrow:   { min: 0,   max: .65,  say: "close together" }
+};
+const HIP_WIDTH = ["Good Morning", "Backpack Good Morning", "Backpack Deadlift", "Romanian Deadlift", "Calf Raise", "Bottle Curl", "Bottle Hammer Curl", "Bottle Overhead Press", "Bottle Lateral Raise", "Bottle Front Raise"];
+const SHOULDER_WIDTH = ["Backpack Swing", "Torso Twist", "Hip Circles", "Side Bend Reach", "Half Squat Reach", "Jump-free Squat Reach"];
+function stanceOf(name) {
+  if (/Sumo/.test(name)) return STANCES.wide;
+  if (name === "Narrow Squat") return STANCES.narrow;
+  if (HIP_WIDTH.includes(name)) return STANCES.hip;
+  if (SHOULDER_WIDTH.includes(name)) return STANCES.shoulder;
+  return /Squat/.test(name) && !/Split|Pistol|Lateral|Cossack|Skater|Wall|Kneeling|Lunge|Curtsy/.test(name) ? STANCES.shoulder : null;
+}
+const STANCE_OK = new Set();          /* feet already checked in this workout */
+
+/* starting positions that are checked from the side. Returns what to fix, or "" */
+function placeFix(name, lm) {
+  const c = pickSides(lm, ["h", "k", "a"], "best"); if (!c) return "";
+  const p = c[0].p, knee = fAngle(lm[p.h], lm[p.k], lm[p.a]);
+  if (/Glute Bridge|Half Bridge|^Crunch$|^Sit-up$|Frog Pump|Hip Thrust/.test(name) && !/Elevated|Single/.test(name))
+    return knee > 125 ? "Bring your feet closer to your hips" : knee < 40 ? "Move your feet a little away from your hips" : "";
+  if (/Split Squat/.test(name) && lm[27].visibility > .5 && lm[28].visibility > .5)
+    return Math.abs(lm[27].x - lm[28].x) < .5 * fDist(lm[p.h], lm[p.a]) ? "Step your front foot further forward" : "";
+  return "";
+}
 
 /* hooks: say(text), tag() -> "3/12", on(event, data) */
 class SetGuard {
@@ -56,21 +86,62 @@ class SetGuard {
     if ((c.type === "squat" || c.type === "lunge") && leanOf(lm, SIDES.L) > 25 && leanOf(lm, SIDES.R) > 25) return false;
     return (c.s - m.a) / (c.s - c.t) < .3;
   }
-  /* one hand above the head, the other one down */
-  handUp(lm) {
-    const up = w => lm[w].visibility > .5 && lm[0].visibility > .5 && lm[w].y < lm[0].y - .1 * unitOf(lm), down = w => lm[w].y > lm[0].y + .2 * unitOf(lm);
-    return (up(15) && down(16)) || (up(16) && down(15));
+  /* a wave: a raised hand that changes direction three times within 2.5 seconds */
+  waved(lm) {
+    const u = unitOf(lm), W = this.waves || (this.waves = {});
+    return [[15, 11], [16, 12]].some(([w, s]) => {
+      if (lm[w].visibility < .5 || lm[w].y > lm[s].y + .25 * u) { delete W[w]; return false; }
+      const x = lm[w].x, o = W[w] || (W[w] = { lo: x, hi: x, dir: 0, turns: [] });
+      o.lo = Math.min(o.lo, x); o.hi = Math.max(o.hi, x);
+      if (o.dir >= 0 && x < o.hi - .22 * u) { o.dir = -1; o.lo = x; o.turns.push(this.now); }
+      else if (o.dir <= 0 && x > o.lo + .22 * u) { o.dir = 1; o.hi = x; o.turns.push(this.now); }
+      o.turns = o.turns.filter(t => this.now - t < 2500);
+      if (o.turns.length < 3) return false;
+      delete W[w]; return true;
+    });
+  }
+  /* say a correction out loud, but not over itself and not every frame */
+  tell(text) {
+    if (this.now - (this.toldAt == null ? -1e9 : this.toldAt) < 4500 || (window.speechSynthesis && speechSynthesis.speaking)) return;
+    this.toldAt = this.now; this.hooks.say(text);
+  }
+  correct(text) { this.show(text, false); this.tell(text); }
+  /* too far to one side, or too far away? */
+  placement(lm) {
+    const v = typeof Pose !== "undefined" && Pose.video, wide = v && v.videoWidth ? v.videoWidth / v.videoHeight : 4 / 3;
+    const torso = fDist(sh(lm), hp(lm)), facing = fDist(lm[11], lm[12]) > .5 * torso;
+    if (lm[23].visibility < .5 && lm[24].visibility < .5) return "";
+    const x = hp(lm).x / wide;
+    if (x < .22) return facing ? "Move to your left" : "Move towards the middle";
+    if (x > .78) return facing ? "Move to your right" : "Move towards the middle";
+    if (Math.abs(sh(lm).y - hp(lm).y) > .02 && torso < .12) return "Come a little closer";
+    return "";
+  }
+  /* first set of a standing move: face the camera and get the feet right */
+  stanceFrame(lm, there) {
+    const want = stanceOf(this.name), done = text => { STANCE_OK.add(this.name); this.state = "setup"; this.since = {}; this.trail = []; this.hooks.say(text); };
+    if (this.now - this.stanceAt > WAIT.stanceMax) return done("I will skip the foot check.");
+    if (!there) return this.show("Step into the picture", false);
+    if ([11, 12, 23, 24, 27, 28].some(i => lm[i].visibility < .5)) return this.correct("Step back so I can see your feet");
+    const where = this.placement(lm); if (where) return this.correct(where);
+    if (fDist(lm[11], lm[12]) < .5 * fDist(sh(lm), hp(lm))) return this.correct("Face the camera so I can check your feet");
+    const r = fDist(lm[27], lm[28]) / fDist(lm[11], lm[12]);
+    if (r < want.min) { this.held("feet", false); return this.correct("Move your feet wider apart"); }
+    if (r > want.max) { this.held("feet", false); return this.correct("Bring your feet closer together"); }
+    this.show("Good stance. Hold it", true);
+    if (this.held("feet", true) > WAIT.stance) done("Good stance. Keep your feet there" + (viewText(this.name) === "Face the camera." ? "." : ", and turn side-on."));
   }
 
   toSetup() { this.dead = false; Ears.stop(); this.state = "setup"; this.since = {}; this.trail = []; }
   ask() {
     this.state = "ask"; this.since = {};
-    this.hooks.say("Are you ready? Say yes, or raise one hand."); this.hooks.on("ask");
+    this.hooks.say("Are you ready? Say yes, or wave your hand."); this.hooks.on("ask");
     Ears.start(() => this.yes());
   }
   yes() {
     if (this.state === "break") return this.go("resume");
-    if (this.state !== "ask" && this.state !== "setup") return;
+    if (this.state === "stance") STANCE_OK.add(this.name);              /* "yes" or a tap skips the foot check */
+    if (!["ask", "setup", "stance"].includes(this.state)) return;
     Ears.stop(); this.state = "ready"; this.since = {}; this.trail = []; this.hooks.say("Okay. Get into position.");
   }
   go(event) {
@@ -79,8 +150,8 @@ class SetGuard {
     this.hooks.on(event || "live");
   }
   takeBreak(why) {
-    this.state = "break"; this.breakAt = this.now; this.note = why; this.since = {}; this.trk.begin();
-    this.hooks.say(why + " Taking a break. Do a rep, or say yes, when you are ready."); this.hooks.on("break", why);
+    this.state = "break"; this.breakAt = this.now; this.note = why; this.since = {}; this.backAt = null; this.waves = {}; this.trk.begin();
+    this.hooks.say(why + (why === "I cannot see you." ? " I will carry on when you are back and moving." : " Taking a break. Do a rep, or wave, when you are ready.")); this.hooks.on("break", why);
     Ears.start(() => this.yes());
   }
   stop() { this.dead = true; Ears.stop(); Pose.hint = null; }
@@ -90,8 +161,16 @@ class SetGuard {
     const there = !!lm && lm.some(p => p.visibility > .5), sees = there && canSee(this.name, lm);
     const still = there && this.still(lm);
 
+    if (this.state === "setup" && stanceOf(this.name) && !STANCE_OK.has(this.name)) {
+      this.state = "stance"; this.stanceAt = t; this.toldAt = t; this.since = {};
+      this.hooks.say("First, face the camera with your feet " + stanceOf(this.name).say + ".");
+      Ears.start(() => this.yes());
+    }
+    if (this.state === "stance") return this.stanceFrame(lm, there);
     if (this.state === "setup") {
       if (!sees) { this.held("still", false); this.held("any", false); return this.show(there ? showMe(this.name) : "Step into the picture", false); }
+      const fix = this.placement(lm) || placeFix(this.name, lm);
+      if (fix && this.held("fix", true) < 15000) { this.held("still", false); this.held("any", false); return this.correct(fix); }   /* after 15 s it moves on anyway */
       const pos = this.startOk(lm), type = this.trk.cfg && this.trk.cfg.type;
       const a = this.held("still", still && pos), b = this.held("any", still);
       const talking = window.speechSynthesis && speechSynthesis.speaking && b < 15000;   /* let the how-to finish */
@@ -100,10 +179,10 @@ class SetGuard {
       else this.show(still ? "Good. Hold still..." : "Hold still", still);
     } else if (this.state === "ask") {
       if (this.held("gone", !sees) > 2000) return this.toSetup();
-      if (this.held("hand", sees && this.handUp(lm)) > WAIT.hand) return this.yes();
-      this.show("Ready? Say YES or raise one hand", true);
+      if (sees && this.waved(lm)) return this.yes();
+      this.show("Ready? Say YES or wave", true);
     } else if (this.state === "ready") {
-      const ok = sees && this.startOk(lm) && still && !this.handUp(lm);
+      const ok = sees && this.startOk(lm) && still && !(lm[15].y < lm[0].y || lm[16].y < lm[0].y);
       if (this.held("set", ok) > WAIT.settle || this.held("wait", true) > 7000) { this.hooks.say("Go"); return this.go(); }
       this.show(sees ? "Get into position" : showMe(this.name), ok);
     } else if (this.state === "live") this.live(lm, t, there, sees, still);
@@ -130,13 +209,19 @@ class SetGuard {
   /* break or rest: only a proper rep (or a good hold) carries on */
   waiting(lm, t, sees) {
     const rest = this.state === "rest", c = this.trk.cfg;
+    /* you walked out: it carries on by itself once you are back in the picture and moving */
+    if (!rest && this.note === "I cannot see you.") {
+      if (!sees) this.backAt = null;
+      else if (this.backAt == null) this.backAt = t;
+      else if (t - this.backAt > 1000 && !this.still(lm)) { this.hooks.say("I see you. Carry on."); return this.go("resume"); }
+    }
     const events = sees ? this.trk.frame(lm, t) : [];
     const rep = events.find(e => e.k === "rep");
     if (rep) { this.go(rest ? "skiprest" : "resume"); return this.hooks.on("rep", rep); }
     if (!rest) {
       if (c && c.kind === "hold" && this.held("good", sees && this.trk.hint && this.trk.hint.good) > 2000) return this.go("resume");
-      if (this.held("hand", sees && this.handUp(lm)) > WAIT.hand) return this.go("resume");
-      this.show("Break " + Math.round((t - this.breakAt) / 1000) + " s. Do a rep or say YES", false);
+      if (sees && this.waved(lm)) return this.go("resume");
+      this.show("Break " + Math.round((t - this.breakAt) / 1000) + " s. Do a rep or wave", false);
     } else this.show("Rest. Keep going to skip it", true);
   }
 }

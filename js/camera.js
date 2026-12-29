@@ -24,7 +24,7 @@ const Pose = {
     const m = await import(POSE_LIB + "/+esm");
     const files = await m.FilesetResolver.forVisionTasks(POSE_LIB + "/wasm");
     const make = (name, delegate) => m.PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL(name), delegate }, runningMode: "VIDEO", numPoses: 1,
-      minPoseDetectionConfidence: .6, minPosePresenceConfidence: .6, minTrackingConfidence: .6 });
+      minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5, minTrackingConfidence: .5 });
     const tries = want === "full" ? [["full", "GPU"], ["full", "CPU"], ["lite", "CPU"]] : [["lite", "CPU"]];
     let err;
     for (const [name, delegate] of tries) {

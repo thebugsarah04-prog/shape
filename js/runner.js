@@ -43,6 +43,7 @@ function resumeAt(x) {
 async function startRun(mode, how) {
   const session = sessionFor(mode, new Date().getDay()), adj = mode === "am" || mode === "pm" ? "n" : adjToday();
   Object.assign(RUN, { steps: buildSteps(session, adj), mode, title: session.t, i: 0, paused: false, setsDone: 0, start: Date.now(), cam: false, trk: null, guard: null, rec: {}, thumbs: {}, ex: {}, over: false, ph: "", keep: 0, carried: 0, peek: -1 });
+  STANCE_OK.clear();
   const old = savedRun(mode);
   if (old) Object.assign(RUN, { steps: old.steps, title: old.title, setsDone: old.setsDone, rec: old.rec, ex: old.ex, start: Date.now() - old.used });
   if (!RUN.steps.length) return;
@@ -102,7 +103,7 @@ const guardHooks = {
   tag: () => { const st = cur(); return !st || RUN.ph !== "work" ? "" : st.unit === "s" ? RUN.t + " s" : camJudges(st) ? RUN.rep + "/" + st.amt : ""; },
   on(k, e) {
     const st = cur(); if (!st) return;
-    if (k === "ask") { cue("Say yes, raise one hand, or tap the button", false); paint(); }
+    if (k === "ask") { cue("Say yes, wave your hand, or tap the button", false); paint(); }
     else if (k === "live") { beep(880, 160); if (RUN.ph === "get") startWork(); }
     else if (k === "skiprest") { beginStep(RUN.i + 1, RUN.guard); startWork(); }
     else if (k === "break") { cue(e + " Break added.", true); beep(440, 250); paint(); }

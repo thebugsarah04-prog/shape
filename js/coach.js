@@ -81,7 +81,7 @@ const coachHooks = {
   tag: () => cg && cg.state === "live" && cg.trk.cfg && cg.trk.cfg.kind !== "hold" ? CR.reps + "/" + (+$("#nR").value || 12) : "",
   on(k, e) {
     const f = $("#fb");
-    if (k === "ask") { f.textContent = "Say yes, raise one hand, or tap the picture."; f.className = "g"; }
+    if (k === "ask") { f.textContent = "Say yes, wave your hand, or tap the picture."; f.className = "g"; }
     else if (k === "live" || k === "resume" || k === "skiprest") { f.textContent = "Go"; f.className = "g"; beep(880, 160); }
     else if (k === "break") { f.textContent = e + " Break added."; f.className = "w"; }
     else if (k === "cue" || k === "partial") coachCool(e.text, "w");
