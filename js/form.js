@@ -50,14 +50,14 @@ const FORM_TYPES = {
   lunge: { kind: "reps", s: 165, t: 110, low: "Lower your back knee",
     measure(lm) { const c = pickSides(lm, ["h", "k", "a"], "min"); if (!c) return null;
       const a = Math.min(...c.map(o => fAngle(lm[o.p.h], lm[o.p.k], lm[o.p.a])));
-      const flags = leanOf(lm, c[0].p) > 30 ? ["Stay tall, chest up"] : [], p = c[0].p;
+      const flags = leanOf(lm, c[0].p) > 40 ? ["Stay tall, chest up"] : [], p = c[0].p;
       if (a < 130 && lm[27].visibility > .5 && lm[28].visibility > .5 && Math.abs(lm[27].x - lm[28].x) < .45 * (fDist(lm[p.h], lm[p.k]) + fDist(lm[p.k], lm[p.a]))) flags.push("Take a longer step");
       return { a, flags }; } },
   pushup: { kind: "reps", s: 160, t: 100, low: "Chest lower",
     measure(lm) { const c = pickSides(lm, ["s", "e", "w"], "best"); if (!c) return null; const p = c[0].p;
       const a = fAngle(lm[p.s], lm[p.e], lm[p.w]), flags = [];
       const far = lm[p.a].visibility > .5 ? p.a : lm[p.k].visibility > .5 ? p.k : null;
-      if (far != null && lm[p.h].visibility > .5 && fAngle(lm[p.s], lm[p.h], lm[far]) < 150) flags.push("Keep your body in one line");
+      if (far != null && lm[p.h].visibility > .5 && fAngle(lm[p.s], lm[p.h], lm[far]) < 140) flags.push("Keep your body in one line");
       return { a, flags }; } },
   bridge: { kind: "reps", s: 125, t: 160, low: "Lift your hips higher",
     measure(lm) { const c = pickSides(lm, ["s", "h", "k"], "best"); if (!c) return null; const p = c[0].p;
@@ -72,7 +72,7 @@ const FORM_TYPES = {
       return { a: fAngle(lm[p.s], lm[p.e], lm[p.w]), flags: Math.abs(lm[p.e].x - lm[p.s].x) / torso > .3 ? ["Pin your elbows to your sides"] : [] }; } },
   press: { kind: "reps", s: 80, t: 160, low: "Press all the way up",
     measure(lm) { const c = pickSides(lm, ["s", "e", "w"], "best"); if (!c) return null; const p = c[0].p;
-      return { a: fAngle(lm[p.s], lm[p.e], lm[p.w]), flags: leanOf(lm, p) > 20 ? ["Do not arch your back"] : [] }; } },
+      return { a: fAngle(lm[p.s], lm[p.e], lm[p.w]), flags: leanOf(lm, p) > 32 ? ["Do not lean back"] : [] }; } },
 
 
   /* ---- added types ---- */
@@ -101,7 +101,8 @@ const FORM_TYPES = {
     measure(lm) { const c = pickSides(lm, ["s", "h", "a"], "best"); if (!c) return null; const p = c[0].p, s = lm[p.s], h = lm[p.h], a = lm[p.a];
       if (Math.abs(a.x - s.x) < Math.abs(a.y - s.y)) return null;          /* body not lying flat in the picture */
       const line = fAngle(s, h, a), yLine = s.y + (h.x - s.x) / (a.x - s.x) * (a.y - s.y);
-      return { a: line, good: line >= 155, flags: line >= 155 ? [] : [h.y > yLine ? "Hips are sagging" : "Hips too high"] }; } },
+      const good = line >= (h.y > yLine ? 155 : 143);                       /* a fuller bottom sits higher than the line: allow for it */
+      return { a: line, good, flags: good ? [] : [h.y > yLine ? "Hips are sagging" : "Hips too high"] }; } },
   wallsit: { kind: "hold",
     measure(lm) { const c = pickSides(lm, ["h", "k", "a"], "best"); if (!c) return null; const p = c[0].p, a = fAngle(lm[p.h], lm[p.k], lm[p.a]);
       return { a, good: a >= 70 && a <= 115, flags: a > 115 ? ["Slide down a little more"] : a < 70 ? ["Come up a little"] : [] }; } },

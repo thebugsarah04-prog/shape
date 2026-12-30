@@ -16,14 +16,15 @@ const STAGES = [
   { n: "Advanced",    weeks: 99, need: 999, sets: 4, f: 1.2, rest: 35, tempo: 3 }
 ];
 
-/* 5 workout days a week. Sunday and Friday are rest days, but any 5 days count for the streak.
-   A / B = [muscle, how many] for each block. */
+/* Warm-up and cool-down are gentle and for the whole body; everything between is the day's own body part.
+   5 workout days a week. Sunday and Friday are rest days, but any 5 days count for the streak.
+   A / B / F = [muscle, how many] for each block. F = finisher (the full-body day has a cardio one). */
 const DAY_PLANS = {
-  1: { t: "Thighs and glutes",   time: "16:00", A: [["T",2],["G",2]], B: [["T",1],["G",1],["C",2]] },
-  2: { t: "Arms and upper body", time: "16:00", A: [["A",2],["U",2]], B: [["A",2],["C",2]] },
-  3: { t: "Abs and waist",       time: "16:00", A: [["C",4]],         B: [["G",2],["U",1],["C",1]] },
+  1: { t: "Thighs and glutes",   time: "16:00", A: [["T",2],["G",2]], B: [["T",2],["G",2]], F: [["T",1],["G",1]] },
+  2: { t: "Arms and upper body", time: "16:00", A: [["A",2],["U",2]], B: [["A",2],["U",2]], F: [["A",1],["U",1]] },
+  3: { t: "Abs and waist",       time: "16:00", A: [["C",4]],         B: [["C",4]],         F: [["C",2]] },
   4: { t: "Full-body burn",      time: "16:00", A: [["T",1],["A",1],["G",1],["C",1]], B: [["K",2],["T",1],["U",1]] },
-  6: { t: "Legs and core",       time: "16:00", A: [["G",2],["T",2]], B: [["C",3],["A",1]] }
+  6: { t: "Legs and core",       time: "16:00", A: [["G",2],["T",2]], B: [["C",4]],         F: [["G",1],["T",1]] }
 };
 const WEEK_TARGET = 5;
 const AM_TIME = "07:00", PM_TIME = "21:00";
@@ -45,7 +46,7 @@ const GOALS = {
   sculpt: { t: "Sculpt and tone", m: ["A", "G", "U", "C"], extra: ["Arm Circles", "Arm Swings", "Shadow Boxing", "Arm Raise Hold", "Curtsy Lunge", "Squat to Calf Raise"] },
   burn:   { t: "Fat burn", m: ["K", "T"], extra: ["Mountain Climber", "Cross-body Mountain Climber", "Bicycle Crunch", "Standing Cross Crunch", "Backpack Swing"] },
   legs:   { t: "Strong legs and glutes", m: ["T", "G"], extra: [] },
-  abs:    { t: "Abs and waist", m: ["C"], extra: ["Good Morning", "Superman Hold", "Torso Twist"] },
+  abs:    { t: "Abs and waist", m: ["C"], extra: ["Torso Twist"] },
   arms:   { t: "Arms and posture", m: ["A", "U"], extra: ["Arm Circles", "Arm Swings", "Wall Angel", "Shadow Boxing Punches"] },
   gentle: { t: "Gentle day", m: ["W", "S"], extra: ["Glute Bridge", "Dead Bug", "Wall Push-up", "Sit-to-Stand Squat", "Step Touch", "Calf Raise"] }
 };
@@ -109,7 +110,7 @@ function mainSession(dow, stage) {
     { kind: "warm",   h: "Warm-up",           names: pick("W", 3, stage, turn, used) },
     { kind: "block",  h: "Block A",           names: list(d.A) },
     { kind: "block",  h: "Block B",           names: list(d.B) },
-    { kind: "cardio", h: "Fat-burn finisher", names: pick("K", 2, stage, turn, used) },
+    d.F ? { kind: "block", h: "Finisher", names: list(d.F) } : { kind: "cardio", h: "Fat-burn finisher", names: pick("K", 2, stage, turn, used) },
     { kind: "cool",   h: "Cool-down",         names: pick("S", 3, stage, turn, used) }
   ] };
 }

@@ -118,8 +118,20 @@ function weightProgress() {
 }
 
 /* ---- YouTube: your own link if you saved one, otherwise a YouTube search ---- */
+/* some names here are our own, so YouTube is searched with the usual name instead */
+const YT_NAMES = {
+  "Chair Squat to Tap": "box squat with chair", "Supported Squat": "assisted squat holding a chair", "Jump-free Squat Reach": "squat to overhead reach",
+  "Half Squat Reach": "squat with overhead reach", "Pillow Squeeze Bridge": "glute bridge with pillow squeeze", "Side-lying Inner Thigh Lift": "side lying inner thigh raise",
+  "Staggered Good Morning": "staggered stance good morning", "Curtsy to Side Kick": "curtsy lunge side kick", "Squat and Side Kick": "squat side kick",
+  "Lunge with Knee Drive": "reverse lunge knee drive", "1.5 Rep Squat": "one and a half squats", "Heel Touch": "heel touches abs",
+  "Bent-knee Leg Lower": "bent knee leg lowers", "Toe Reach Crunch": "toe touch crunch", "Standing Cross Crunch": "standing cross body crunch",
+  "Tucked Hollow Hold": "tuck hollow body hold", "Plank Reach": "plank arm reach", "Arm Raise Hold": "lateral raise hold",
+  "Floor Triceps Press-up": "side lying tricep push up", "Toe Touch Reach": "standing toe touches", "Knee Hugs": "standing knee hugs",
+  "Hip Opener March": "standing hip openers", "Bottle Floor Fly": "dumbbell floor fly"
+};
 function ytLink(name) {
-  return G.get("yt", {})[name] || "https://www.youtube.com/results?search_query=" + encodeURIComponent(name + " exercise proper form for beginners");
+  const q = YT_NAMES[name] || name.replace(/^Bottle /, "dumbbell ").replace(/Backpack/, "dumbbell").replace("(knees)", "on knees");
+  return G.get("yt", {})[name] || "https://www.youtube.com/results?search_query=" + encodeURIComponent("how to do " + q);
 }
 
 /* ---- small UI helpers ---- */

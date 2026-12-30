@@ -63,6 +63,23 @@ function placeFix(name, lm) {
   return "";
 }
 
+/* Part of you is outside the picture: say which way to move or tilt, or "" if that is not the problem */
+function aimFix(name, lm) {
+  const c = formOf(name); if (!c) return "";
+  const need = c.need || [...JOINTS[c.type]].flatMap(j => [SIDES.L[j], SIDES.R[j]]);
+  const v = typeof Pose !== "undefined" && Pose.video, wide = v && v.videoWidth ? v.videoWidth / v.videoHeight : 4 / 3;
+  const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  const last = Math.max(...need), low = last >= 27 ? [27, 28] : last >= 25 ? [25, 26] : [], cutLow = low.length && low.every(i => lm[i].y > .97 || lm[i].visibility < .3);
+  const head = lm[0].y;
+  if (cutLow && head < .2) return "Move further back from the camera";
+  if (cutLow) return touch ? "Tip your phone down a little, so I can see your feet" : "Tilt your screen forward a little, so I can see your feet";
+  if (head < .02) return need.some(i => lm[i].y > .8) ? "Move further back from the camera" : touch ? "Tip your phone up a little" : "Tilt your screen back a little";
+  const out = need.filter(i => lm[i].x / wide < .02 || lm[i].x / wide > .98);
+  if (!out.length) return "";
+  const facing = fDist(lm[11], lm[12]) > .5 * fDist(sh(lm), hp(lm)), x = hp(lm).x / wide;
+  return !facing ? "Move towards the middle" : x < .5 ? "Move to your left" : "Move to your right";
+}
+
 /* hooks: say(text), tag() -> "3/12", on(event, data) */
 class SetGuard {
   constructor(name, hooks, state) {
@@ -83,7 +100,7 @@ class SetGuard {
   startOk(lm) {
     const c = this.trk.cfg; if (!c || c.kind !== "reps") return true;
     const m = c.measure(lm); if (!m) return false;
-    if ((c.type === "squat" || c.type === "lunge") && leanOf(lm, SIDES.L) > 25 && leanOf(lm, SIDES.R) > 25) return false;
+    if ((c.type === "squat" || c.type === "lunge") && leanOf(lm, SIDES.L) > 38 && leanOf(lm, SIDES.R) > 38) return false;
     return (c.s - m.a) / (c.s - c.t) < .3;
   }
   /* a wave: a raised hand that changes direction three times within 2.5 seconds */
@@ -122,7 +139,7 @@ class SetGuard {
     const want = stanceOf(this.name), done = text => { STANCE_OK.add(this.name); this.state = "setup"; this.since = {}; this.trail = []; this.hooks.say(text); };
     if (this.now - this.stanceAt > WAIT.stanceMax) return done("I will skip the foot check.");
     if (!there) return this.show("Step into the picture", false);
-    if ([11, 12, 23, 24, 27, 28].some(i => lm[i].visibility < .5)) return this.correct("Step back so I can see your feet");
+    if ([11, 12, 23, 24, 27, 28].some(i => lm[i].visibility < .5)) return this.correct(aimFix(this.name, lm) || "Step back so I can see your feet");
     const where = this.placement(lm); if (where) return this.correct(where);
     if (fDist(lm[11], lm[12]) < .5 * fDist(sh(lm), hp(lm))) return this.correct("Face the camera so I can check your feet");
     const r = fDist(lm[27], lm[28]) / fDist(lm[11], lm[12]);
@@ -168,7 +185,7 @@ class SetGuard {
     }
     if (this.state === "stance") return this.stanceFrame(lm, there);
     if (this.state === "setup") {
-      if (!sees) { this.held("still", false); this.held("any", false); return this.show(there ? showMe(this.name) : "Step into the picture", false); }
+      if (!sees) { this.held("still", false); this.held("any", false); const aim = there && aimFix(this.name, lm); return aim ? this.correct(aim) : this.show(there ? showMe(this.name) : "Step into the picture", false); }
       const fix = postureFix(this.name, lm) || this.placement(lm) || placeFix(this.name, lm);
       if (fix && this.held("fix", true) < 15000) { this.held("still", false); this.held("any", false); return this.correct(fix); }   /* after 15 s it moves on anyway */
       const pos = this.startOk(lm), type = this.trk.cfg && this.trk.cfg.type;
@@ -198,7 +215,7 @@ class SetGuard {
     if (this.state !== "live" || this.dead) return;        /* the set just ended */
     if (this.trk.moving || !still) this.lastMove = t;
     if (this.held("gone", !sees) > WAIT.gone) return this.takeBreak("I cannot see you.");
-    if (!sees) return this.show(there ? showMe(this.name) : "Step into the picture", false);
+    if (!sees) { const aim = there && aimFix(this.name, lm); return aim ? this.correct(aim) : this.show(there ? showMe(this.name) : "Step into the picture", false); }
     const h = this.trk.hint; this.show(h ? h.text : "I am watching", h ? h.good : true);
     if (kind === "reps" || kind === "move") {
       if (t - this.lastMove > WAIT.stopped) this.takeBreak("You stopped.");

@@ -44,7 +44,7 @@ const Pose = {
     if (gen !== Pose.gen) return "gone";
     try { await Pose.load(); } catch (e) { if (gen !== Pose.gen) return "gone"; Pose.stop(); return "model"; }
     if (gen !== Pose.gen) return "gone";
-    Pose.running = true; Pose.lastTime = -1; Pose.smooth = []; Pose.cost = []; Pose.frames = 0; Pose.errors = 0; Pose.frameAt = Date.now();
+    Pose.running = true; Pose.lastTime = -1; Pose.smooth = []; Pose.shown = []; Pose.seenAt = 0; Pose.cost = []; Pose.frames = 0; Pose.errors = 0; Pose.frameAt = Date.now();
     Pose.raf = requestAnimationFrame(Pose.loop); Pose.watch = setInterval(Pose.check, 1500);
     return "ok";
   },
@@ -52,7 +52,8 @@ const Pose = {
   /* Get the camera picture flowing into the video box. */
   async open() {
     const video = Pose.video, gen = Pose.gen;
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: G.get("facing", "user"), width: 640, height: 480 }, audio: false });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: Object.assign({ facingMode: G.get("facing", "user") },
+      matchMedia("(pointer: coarse)").matches ? { width: 640, height: 480 } : { width: { ideal: 1280 }, height: { ideal: 720 } }), audio: false });   /* laptops see wider in 16:9 */
     if (gen !== Pose.gen) return stream.getTracks().forEach(t => t.stop());   /* stopped while opening */
     video.srcObject = stream;
     await video.play();
@@ -74,7 +75,7 @@ const Pose = {
       catch (e) { if (++Pose.errors === 20) Pose.reload(); }
       Pose.watchSpeed(performance.now() - t0);
       lm = Pose.steady(lm, t0);
-      Pose.draw(lm);
+      Pose.draw(Pose.calm(lm, t0));
       Pose.feed(lm);
     } catch (e) { console.error(e); }
   },
@@ -117,7 +118,7 @@ const Pose = {
       const dt = Math.max(.001, (t - o.t) / 1000); o.t = t;
       ["x", "y"].forEach(k => {
         const d = "d" + k; o[d] += alpha(1, dt) * ((p[k] - o[k]) / dt - o[d]);
-        o[k] += alpha(1.5 + 8 * Math.abs(o[d]), dt) * (p[k] - o[k]);
+        o[k] += alpha(.8 + 7 * Math.abs(o[d]), dt) * (p[k] - o[k]);
       });
       return { x: o.x, y: o.y, visibility: p.visibility };
     });
@@ -147,9 +148,22 @@ const Pose = {
     Pose.label(h);
     const x = c.getContext("2d"); x.clearRect(0, 0, c.width, c.height);
     if (!lm) return;
-    x.strokeStyle = x.fillStyle = !h ? "#d4af37" : h.good ? "#35e06f" : "#ff4d3d"; x.lineWidth = 8; x.lineCap = "round";
-    BONES.forEach(([i, j]) => { if (lm[i].visibility < .4 || lm[j].visibility < .4) return; x.beginPath(); x.moveTo(lm[i].x * c.width, lm[i].y * c.height); x.lineTo(lm[j].x * c.width, lm[j].y * c.height); x.stroke(); });
-    for (let i = 11; i <= 28; i++) if (lm[i].visibility >= .4) { x.beginPath(); x.arc(lm[i].x * c.width, lm[i].y * c.height, 7, 0, 7); x.fill(); }
+    x.strokeStyle = x.fillStyle = !h ? "#d4af37" : h.good ? "#35e06f" : "#ff4d3d"; x.lineWidth = c.width / 80; x.lineCap = "round";
+    BONES.forEach(([i, j]) => { if (!lm[i].on || !lm[j].on) return; x.beginPath(); x.moveTo(lm[i].x * c.width, lm[i].y * c.height); x.lineTo(lm[j].x * c.width, lm[j].y * c.height); x.stroke(); });
+    for (let i = 11; i <= 28; i++) if (lm[i].on) { x.beginPath(); x.arc(lm[i].x * c.width, lm[i].y * c.height, c.width / 90, 0, 7); x.fill(); }
+  },
+
+  /* What is DRAWN (counting is not affected): tiny shakes are ignored, a point does not blink on and off,
+     and the figure stays for a moment if the model misses a frame or two. */
+  calm(lm, t) {
+    if (!lm) return t - Pose.seenAt < 500 && Pose.shown.length ? Pose.shown : null;
+    Pose.seenAt = t;
+    return Pose.shown = lm.map((p, i) => {
+      const o = Pose.shown[i], on = p.visibility > (o && o.on ? .25 : .55);
+      if (!o || !o.on) return { x: p.x, y: p.y, on };
+      const d = Math.hypot(p.x - o.x, p.y - o.y), k = d < .006 ? 0 : d < .03 ? .4 : 1;
+      return { x: o.x + (p.x - o.x) * k, y: o.y + (p.y - o.y) * k, on };
+    });
   },
 
   /* The big words over the picture: "Go lower", "Stop", "Hold still"... */
