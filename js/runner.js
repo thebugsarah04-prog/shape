@@ -86,7 +86,7 @@ function beginStep(i, kept) {
   RUN.ph = "get"; RUN.t = isNew ? 12 : 3;            /* a new exercise gives you time to look at the demo */
   RUN.guard = RUN.cam ? kept || new SetGuard(st.n, guardHooks) : null; RUN.trk = RUN.guard && RUN.guard.trk;
   if (kept) return;
-  const intro = st.n + ". " + rxText(st) + ". " + howTo(st.n) + " " + (RUN.cam ? viewText(st.n) : "");
+  const intro = st.n + ". " + rxText(st) + ". " + (st.each ? "One side at a time: all the left side first, then the right. " : "") + howTo(st.n) + " " + (RUN.cam ? viewText(st.n) : "");
   if (i === 0 && RUN.cam) say("Place your phone about two meters away so your whole body is in the picture. First: " + intro);
   else if (isNew) say("Next: " + intro);
   paint();
@@ -209,7 +209,7 @@ function sideDone(byHand) {
   if (RUN.over) return;                                              /* a double tap at the very end */
   const st = cur(); recordSet(st, byHand);
   if (RUN.guard) RUN.guard.stop();
-  if (st.each && RUN.side === 1) { RUN.ph = "switch"; RUN.t = 4; say("Switch sides"); beep(440, 200); paint(); return; }
+  if (st.each && RUN.side === 1) { RUN.ph = "switch"; RUN.t = 4; say("Switch. Now the right side."); beep(440, 200); paint(); return; }
   RUN.setsDone++; logSet(st);
   const nxt = RUN.steps[RUN.i + 1]; if (!nxt) return finishRun();
   RUN.ph = "rest";
@@ -332,10 +332,10 @@ function paintBig() {
 }
 function paint() {
   const st = cur(); if (!st || !$("#rname")) return;
-  const labels = { get: "GET READY", work: RUN.side === 2 ? "GO · SECOND SIDE" : "GO", switch: "SWITCH SIDES", rest: "REST" };
+  const labels = { get: "GET READY", work: !st.each ? "GO" : RUN.side === 2 ? "GO · RIGHT SIDE" : "GO · LEFT SIDE", switch: "SWITCH TO THE RIGHT SIDE", rest: "REST" };
   $("#rstage").textContent = st.bh.toUpperCase() + " · " + labels[RUN.ph];
   $("#rname").textContent = st.n;
-  $("#rsub").textContent = `Set ${st.set} of ${st.sets} · ${st.unit === "s" ? fmtSecs(st.amt) : st.amt + " reps"}${st.each ? " each side" : ""}`;
+  $("#rsub").textContent = `Set ${st.set} of ${st.sets} · ${st.unit === "s" ? fmtSecs(st.amt) : st.amt + " reps"}${st.each ? " each side · one side at a time, left first" : ""}`;
   $("#rtip").textContent = st.tip; $("#ryt").href = ytLink(st.n);
   /* the demo shows before the set and during rest (for what comes next), or when you ask */
   const showN = RUN.ph === "rest" && RUN.steps[RUN.i + 1] ? RUN.steps[RUN.i + 1].n : st.n, demo = RUN.ph !== "work" || RUN.peek === RUN.i || RUN.wrong;
@@ -345,7 +345,7 @@ function paint() {
     $("#rshow").hidden = RUN.ph !== "work"; $("#rshow").textContent = demo && RUN.ph === "work" ? "Hide demo" : "Show me how";
   }
   const nx = RUN.steps[RUN.i + (RUN.ph === "rest" ? 1 : 0)], upcoming = RUN.steps.slice(RUN.i + 1).find(s => s.key !== st.key);
-  $("#rnext").textContent = RUN.ph === "rest" && nx ? "Next: " + nx.n + " (set " + nx.set + ")" : upcoming ? "Then: " + upcoming.n : "This is the last exercise";
+  $("#rnext").textContent = RUN.ph === "rest" && nx ? "Next: " + nx.n + " (set " + nx.set + (nx.each ? ", left side then right" : "") + ")" : upcoming ? "Then: " + upcoming.n : "This is the last exercise";
   $("#rskip").textContent = RUN.ph === "rest" ? "Skip rest" : RUN.ph === "get" ? (RUN.cam ? "Yes, I'm ready" : "Start now") : "Skip exercise";
   $("#rman").hidden = !(RUN.ph === "work" && (camJudges(st) || sensorCounts(st)));
   if ($("#rhard")) $("#rhard").hidden = st.kind === "warm" && RUN.ph === "rest";

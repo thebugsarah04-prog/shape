@@ -137,7 +137,7 @@ const SIGNALS = {
   hipSide:   { need: ALL,  f: (l, u) => (hp(l).x - mid(l[27], l[28]).x) / u },
   travel:    { need: [23, 24], f: (l, u) => hp(l).x / u },
   dance:     { need: HIPS, f: (l, u) => (hp(l).x + wr(l).y) / u },
-  handFoot:  { need: [15, 16, 27, 28], f: (l, u) => (fDist(l[15], l[27]) - fDist(l[16], l[28])) / u },
+  handFoot:  { need: [15, 16, 25, 26, 27, 28], f: (l, u) => (fDist(l[15], l[27]) - fDist(l[16], l[28])) / u },
   toeReach:  { need: [15, 16, 27, 28], f: (l, u) => fDist(wr(l), mid(l[27], l[28])) / u },
   elbowKnee: { need: [13, 14, 25, 26], f: (l, u) => (fDist(l[13], l[25]) - fDist(l[14], l[26])) / u },
   kneesGap:  { need: [25, 26], f: (l, u) => fDist(l[25], l[26]) / u },
@@ -391,6 +391,7 @@ class FormTracker {
   /* movement exercises: in position, big enough, at a human speed, in one spot, and repeated */
   moveFrame(lm, t, dt, ev) {
     const c = this.cfg;
+    if (this.name === "Heel Touch") return this.heelFrame(lm, t, dt, ev);
     if (this.walking(lm, t)) { this.w = null; this.sm = null; this.half = 0; this.run = 0; this.blocked = true; this.hint = { text: "Stay in one spot", good: false }; return ev; }
     const zone = ZONES[this.name];
     if (zone && !zone[0](lm, unitOf(lm))) return this.wrong(zone[1], t, ev);
@@ -402,7 +403,10 @@ class FormTracker {
       if (t - this.halfAt > 4000) { this.half = 0; this.run = 0; }        /* too long apart: not the same movement */
       this.halfAt = t;
       if (++this.half >= c.per) {
-        this.half = 0; this.run++;
+        this.half = 0;
+        /* counted reps are at least 1.2 seconds apart, so quick shuffling cannot race to the end of the set */
+        if (EX[this.name] && EX[this.name].unit === "r") { if (t - (this.countAt || -1e9) < 1200) return ev; this.countAt = t; }
+        this.run++;
         /* one stray movement never counts: the first rep is added when a second one follows it */
         for (let i = this.run === 2 ? 2 : this.run > 2 ? 1 : 0; i > 0; i--) { this.reps++; this.clean++; ev.push({ k: "rep", clean: true, n: this.reps }); }
       }
@@ -411,6 +415,21 @@ class FormTracker {
     if (!this.hint.good && t - (this.bigAt || 0) > 8000) { this.bigAt = t; ev.push({ k: "cue", text: "Make the movement bigger", warn: true }); }
     this.blocked = this.movedAt == null || t - this.movedAt > 3500;       /* timed sets: the clock waits for you */
     if (this.movedAt != null && t - this.movedAt < 2000) this.activeSecs += dt;
+    return ev;
+  }
+
+  /* a rep = one hand really reaching its heel while the other hand is clearly further away, left and right in turn */
+  heelFrame(lm, t, dt, ev) {
+    const shin = Math.max(.05, fDist(lm[25], lm[27]), fDist(lm[26], lm[28]));
+    const l = fDist(lm[15], lm[27]) / shin, r = fDist(lm[16], lm[28]) / shin;
+    const side = l < .4 && r - l > .25 ? "L" : r < .4 && l - r > .25 ? "R" : null;
+    if (side && side !== this.touched && t - (this.countAt || -1e9) >= 1200) {
+      this.touched = side; this.countAt = this.movedAt = t; this.moving = true;
+      this.reps++; this.clean++; ev.push({ k: "rep", clean: true, n: this.reps });
+    }
+    this.blocked = this.movedAt == null || t - this.movedAt > 3500;
+    if (!this.blocked) this.activeSecs += dt;
+    this.hint = this.blocked ? { text: "Reach one hand to your heel, then the other", good: false } : { text: "Good, now the other side", good: true };
     return ev;
   }
 
