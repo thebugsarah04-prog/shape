@@ -91,7 +91,8 @@ ul.pl{margin:6px 0}ul.pl li{display:flex;justify-content:space-between;gap:10px;
 #rsub{font-size:1.15rem;font-weight:600}
 #rbody .row{justify-content:center}
 .big{font-size:1.6rem;font-weight:600;color:var(--ac)}
-#toast{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom,0px));max-width:520px;margin:auto;background:var(--ac);color:var(--on);padding:12px 16px;border-radius:12px;font-weight:600;z-index:30;text-align:center}
+/* the pop-up message: see-through glass, and at the top, away from the buttons, and taps go straight through it */
+#toast{position:fixed;left:16px;right:16px;top:calc(10px + env(safe-area-inset-top,0px));max-width:420px;margin:auto;background:color-mix(in srgb,var(--card) 55%,transparent);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);border:1px solid color-mix(in srgb,var(--ac) 60%,transparent);color:var(--ink);padding:10px 14px;border-radius:12px;font-weight:600;z-index:30;text-align:center;pointer-events:none}
 @media (max-width:380px){h1{font-size:2rem}.badges{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* today: mood card, week dots, the three sessions */
