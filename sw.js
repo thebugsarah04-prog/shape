@@ -3,7 +3,7 @@
    Camera model and fonts: cache first (big files, downloaded once).
    TO FORCE A FULL REFRESH after an upgrade, change the number in CACHE. */
 importScripts("js/streak.js");
-const CACHE = "shape-v12";
+const CACHE = "shape-v13";
 const FILES = ["./", "index.html", "css/styles.css", "js/exercises.js", "js/plan.js", "js/streak.js", "js/store.js", "js/notify.js", "js/workout.js", "js/camera.js", "js/form.js", "js/guard.js", "js/proof.js", "js/demo.js", "js/runner.js", "js/pass.js", "js/coach.js", "js/habits.js", "js/progress.js", "js/api.js", "js/app.js", "js/update.js", "manifest.json", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png"];
 const BIG = ["cdn.jsdelivr.net", "storage.googleapis.com", "fonts.googleapis.com", "fonts.gstatic.com"];
 /* "reload" = straight from the website, never an old saved copy. All files or none. */
