@@ -81,7 +81,7 @@ function sayCool(m) { const n = Date.now(); if (n - RUN.sayT > 3500) { RUN.sayT 
 function beginStep(i, kept) {
   RUN.i = i; const st = cur(); if (!st) return finishRun();
   const prev = RUN.steps[i - 1], isNew = !prev || prev.key !== st.key;
-  RUN.side = 1; RUN.rep = 0; RUN.sec = 0; RUN.keep = 0; RUN.carried = 0; cue("", false);
+  RUN.side = 1; RUN.rep = 0; RUN.sec = 0; RUN.keep = 0; RUN.carried = 0; RUN.wrong = false; cue("", false);
   if (RUN.guard && RUN.guard !== kept) RUN.guard.stop();
   RUN.ph = "get"; RUN.t = isNew ? 12 : 3;            /* a new exercise gives you time to look at the demo */
   RUN.guard = RUN.cam ? kept || new SetGuard(st.n, guardHooks) : null; RUN.trk = RUN.guard && RUN.guard.trk;
@@ -130,6 +130,7 @@ function tick() {
     if (RUN.t > 0) { if (RUN.t <= 3) { say(String(RUN.t)); beep(520, 80); } paintBig(); } else startWork();
   } else if (RUN.ph === "work") {
     if (waiting) return;
+    if (st.unit === "s" && RUN.cam && RUN.trk && RUN.trk.blocked) return;       /* wrong position or not moving: the clock waits */
     if (st.unit === "s") {
       RUN.t--;
       if (RUN.t > 0) { if (st.amt >= 20 && RUN.t === Math.floor(st.amt / 2)) say("Halfway"); else if (RUN.t <= 3) { say(String(RUN.t)); beep(520, 80); } paintBig(); }
@@ -175,6 +176,9 @@ function meter(k) {
 function onPose(lm, t) {
   if (!cur() || RUN.over || !RUN.cam || RUN.paused || !RUN.guard || RUN.ph === "switch") return;
   RUN.guard.frame(lm, t);
+  /* out of position for a moment: bring the demo back so you can copy it */
+  const g = RUN.guard, lost = !!(g && g.state === "live" && g.trk.postBad > 2);
+  if (lost !== !!RUN.wrong) { RUN.wrong = lost; paint(); }
   meter(RUN.guard && RUN.guard.state === "live" ? RUN.guard.trk : null);   /* the set may have just ended */
 }
 
@@ -330,7 +334,7 @@ function paint() {
   $("#rsub").textContent = `Set ${st.set} of ${st.sets} · ${st.unit === "s" ? fmtSecs(st.amt) : st.amt + " reps"}${st.each ? " each side" : ""}`;
   $("#rtip").textContent = st.tip; $("#ryt").href = ytLink(st.n);
   /* the demo shows before the set and during rest (for what comes next), or when you ask */
-  const showN = RUN.ph === "rest" && RUN.steps[RUN.i + 1] ? RUN.steps[RUN.i + 1].n : st.n, demo = RUN.ph !== "work" || RUN.peek === RUN.i;
+  const showN = RUN.ph === "rest" && RUN.steps[RUN.i + 1] ? RUN.steps[RUN.i + 1].n : st.n, demo = RUN.ph !== "work" || RUN.peek === RUN.i || RUN.wrong;
   if ($("#rdemo")) {
     $("#rdemo").hidden = !demo;
     if (demo) { $("#rhow").textContent = (showN !== st.n ? "Coming next, " + showN + ": " : "") + howTo(showN); DemoView.show($("#rdc"), showN); } else DemoView.stop();

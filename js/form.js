@@ -167,7 +167,7 @@ const MOVES = {
   "Step Touch": ["ankleGap", .25, 2, "front"], "Skater Step": ["travel", .4, 1, "front"], "Skater Hop": ["travel", .4, 1, "front"], "Fast Feet": ["ankleDiff", .08], "Invisible Jump Rope": ["shoulderY", .07], "Dance Cardio": ["dance", .25, 2, "front"],
   "Cat-Cow": ["nod", .15], "Shoulder Rolls": ["shrug", .06, 2, "front"], "Hip Circles": ["hipSide", .15, 2, "front"], "Torso Twist": ["wristSide", .4, 2, "front"], "Ankle Circles": ["foot", .08, 2, "front"],
   "Side Bend Reach": ["bend", .15, 2, "front"], "Neck Rolls": ["head", .12, 2, "front"], "Wrist Circles": ["hand", .06, 2, "front"], "Heel Digs": ["ankleGap", .2], "Arm Swings": ["wristsGap", .8, 2, "front"],
-  "World's Greatest Stretch": ["wristDiff", .5]
+  "World's Greatest Stretch": ["wristDiff", .5], "Lateral Squat Walk": ["travel", .3, 1, "front"]
 };
 
 /* Positions to hold. ok(body) is true when you are roughly in the shape of the stretch or hold. */
@@ -197,7 +197,7 @@ const POSES = {
   "Calf Stretch": [LEGS, l => high(knees(l)) > 155, "Keep your back leg straight"],
   "Cross-body Shoulder Stretch": [ARMS, (l, u) => fDist(l[15], l[12]) < 1.1 * u || fDist(l[16], l[11]) < 1.1 * u, "Pull your arm across your chest", "front"],
   "Neck Side Stretch": [HEAD, (l, u) => Math.abs(l[0].x - sh(l).x) > .12 * u, "Tip your ear toward your shoulder", "front"],
-  "Arm Raise Hold": [UP, (l, u) => Math.abs(wr(l).y - sh(l).y) < .5 * u, "Hold your arms at shoulder height", "front"],
+  "Arm Raise Hold": [UP, (l, u) => [11, 12].every(i => Math.abs(l[i + 4].y - l[i].y) < .55 * u), "Hold your arms at shoulder height", "front"],
   "Side Plank": [ALL, l => high(body(l)) > 150 && lean(l) > 35, "Lift your hips into one straight line", "front"],
   "Bear Plank Hold": [BENT, l => lean(l) > 55 && low(knees(l)) < 140, "Back flat, knees just off the floor"],
   "Down Dog Hold": [ALL, l => hp(l).y < sh(l).y && low(body(l)) < 130, "Hips high, like an upside-down V"],
@@ -211,7 +211,13 @@ const FORM_TWEAKS = {
   "Sumo Squat": { t: 115 }, "Goblet Squat": { t: 100 }, "Heel-elevated Squat": { t: 105 },
   "Chair Squat to Tap": { t: 125, low: "Sit back a little lower" }, "Supported Squat": { t: 125 }, "Sit-to-Stand Squat": { t: 125 },
   "Speed Squat": { t: 130 }, "Half Squat Reach": { t: 135 }, "Incline Push-up": { t: 110 }, "Wall Push-up": { s: 165, t: 135 },
-  "Wall Angel": { s: 90, t: 145 }, "Standing Side Leg Raise": { view: "front" }, "Side-lying Leg Raise": { view: "front" }, "Curtsy to Side Kick": { view: "front" }
+  "Wall Angel": { s: 90, t: 145 }, "Bottle Front Raise": { view: "side" },
+  "Tuck Jump": { s: 165, t: 125, low: "Knees up higher", measure: lm => ends(lm, ["s", "h", "k"], Math.max) },
+  "Skater Squat": { measure: lm => ends(lm, ["h", "k", "a"], Math.max) },
+  /* these lie down, bend at the hips or raise the arms, so the standing back and body-line warnings do not apply */
+  "Floor Bottle Press": { measure: lm => ends(lm, ["s", "e", "w"], Math.max) }, "Towel Pulldown": { measure: lm => ends(lm, ["s", "e", "w"], Math.max) },
+  "Kneeling Squat": { measure: lm => ends(lm, ["s", "h", "k"], Math.min) },
+  "Pike Push-up": { measure: lm => ends(lm, ["s", "e", "w"], Math.min) }, "Bottle Lateral Raise": { measure: lm => ends(lm, ["h", "s", "w"], Math.min) }, "Standing Side Leg Raise": { view: "front" }, "Side-lying Leg Raise": { view: "front" }, "Curtsy to Side Kick": { view: "front" }
 };
 /* The settings for one exercise. Every exercise has one of: angle reps, movement count, or position hold. */
 const JOINTS = { squat: "hka", lunge: "hka", sidelunge: "hka", pulse: "hka", kneeext: "hka", deadbug: "hka", kick: "hka", wallsit: "hka", sqhold: "hka",
@@ -246,7 +252,80 @@ function showMe(name) {
 /* How far is "too far" (the angle), only where going deeper is a mistake. */
 const TOO_DEEP = { squat: 60, lunge: 60, sidelunge: 65, pushup: 40 };
 /* These move the feet on purpose, so "stay in one spot" is not checked for them. */
-const TRAVELS = /Lunge|Kick|Walk|Jump|Step|Skater|Side|Jack|Dance|Cossack|Hop|Feet/;
+const TRAVELS = /Lunge|Kick|Walk|Jump|Step|Skater|Side|Jack|Dance|Cossack|Hop|Feet|Burpee|Thrust/;
+
+/* ---- POSITION AND TECHNIQUE: nothing counts unless your body is where the exercise needs it ----
+   stand = on your feet · up = back upright (standing or sitting) · bent = on your feet, leaning forward
+   floor = lying, plank or on all fours · sit = sitting on the floor · any = not checked */
+const POSTURE_SAY = { stand: "Stand up tall", up: "Keep your back upright", bent: "Stand, and bend forward from your hips",
+  floor: "Get down into position on the floor", sit: "Sit down on the floor", hips: "Step back so I can see your hips" };
+const POSTURE = {};
+const posture = (kind, names) => names.split(",").forEach(n => POSTURE[n] = kind);
+posture("stand", "Lateral Squat Walk,Calf Raise,Single-leg Calf Raise,Standing Leg Circle,Standing Oblique Crunch,Bottle Upright Row,Step Touch,Skater Step,Skater Hop,Fast Feet,Invisible Jump Rope,Dance Cardio,Shoulder Rolls,Hip Circles,Torso Twist,Ankle Circles,Side Bend Reach,Heel Digs,Arm Swings,Good Morning,Toe Touch Reach,Standing Mountain Climber,Standing Cross Crunch");
+posture("up", "Tuck Jump,Arm Pulses,Arm Circles,Neck Rolls,Wrist Circles,Wall Shoulder Tap,Wall Push-up,Sit-to-Stand Squat,Kneeling Squat,Hanging Knee Raise,Pull-up,Towel Pulldown,Bottle Triceps Extension,Inchworm,Wall Angel");
+posture("bent", "Bottle Kickback,Backpack Row,Bent-over Bottle Row,One-arm Backpack Row");
+posture("floor", "Side-lying Inner Thigh Lift,Fire Hydrant,Fire Hydrant Pulse,Clamshell,Side Plank Clamshell,Glute Bridge March,Marching Hip Thrust,Glute Bridge Pulse,Bent-knee Kickback Pulse,Donkey Kick Pulse,Bridge Walkout,Towel Hamstring Curl,Bird-Dog,Plank Reach,Plank Shoulder Tap,Heel Touch,Lying Side Crunch,Bent-knee Leg Lower,Reverse Crunch,Toe Tap,Toe Reach Crunch,Superman Hold,Plank Hip Dip,Plank Jack Step,Floor Triceps Press-up,Prone Y Raise,Reverse Snow Angel,Bottle Floor Fly,Flutter Kick,Scissor Kick,Cat-Cow,Floor Bottle Press,Table Row,Renegade Row,Mountain Climber,Cross-body Mountain Climber,Plank Knee to Elbow,Bicycle Crunch,Straight-leg Kickback,Side-lying Leg Raise");
+posture("sit", "Russian Twist,Weighted Russian Twist");
+posture("any", "Bottle Reverse Fly,Step-back Burpee,Burpee,Squat Thrust,Incline Push-up,Pike Push-up,Incline Shoulder Tap,World's Greatest Stretch");
+const POSTURE_BY_TYPE = { squat: "stand", lunge: "stand", sidelunge: "stand", kneeup: "stand", kick: "stand", curl: "stand", press: "stand", raise: "stand", jacks: "stand", extend: "stand", legapart: "stand",
+  pulse: "up", sqhold: "up", wallsit: "up", kneeext: "up", hinge: "up", dip: "up",
+  pushup: "floor", bridge: "floor", bridgehold: "floor", floorkick: "floor", deadbug: "floor", crunch: "floor", situp: "floor", legraise: "floor", plank: "floor" };
+const postureOf = n => POSTURE[n] || POSTURE_BY_TYPE[EX[n] && EX[n].c] || "any";
+/* what to do to get into position, or "" when you are in it */
+function postureFix(name, lm) {
+  const want = postureOf(name); if (want === "any") return "";
+  if (lm[23].visibility < .4 && lm[24].visibility < .4) return POSTURE_SAY.hips;
+  const s = sh(lm), h = hp(lm), torso = fDist(s, h), tilt = lean(lm), upright = s.y < h.y;
+  const knee = [25, 26].filter(i => lm[i].visibility > .4).map(i => lm[i].y - h.y);
+  const onFeet = !knee.length || Math.max(...knee) > .35 * torso;                       /* at least one knee well below the hips */
+  const kneeLow = knee.length && Math.max(...knee) > .6 * torso;
+  const ok = want === "stand" ? upright && tilt < 40 && onFeet
+    : want === "up" ? upright && tilt < 50
+    : want === "bent" ? tilt > 25 && onFeet && s.y < h.y + .3 * torso
+    : want === "sit" ? upright && !kneeLow
+    : tilt > (/Thrust/.test(name) ? 35 : 45) || Math.abs(h.y - s.y) < .8 * fDist(lm[11], lm[12]);   /* floor, seen from the side or head-on */
+  return ok ? "" : POSTURE_SAY[want];
+}
+
+/* Small rules for single movements: [true when right, what to say] */
+const armsOut = (l, u) => [11, 12].every(i => Math.abs(l[i + 4].y - l[i].y) < .8 * u);
+const ZONES = {
+  "Arm Pulses": [armsOut, "Hold both arms out at shoulder height"], "Arm Circles": [armsOut, "Hold both arms out at shoulder height"],
+  "Bottle Upright Row": [l => wr(l).y > l[0].y, "Keep the bottles below your chin"],
+  "Russian Twist": [(l, u) => fDist(l[15], l[16]) < 1.3 * u, "Keep your hands together"], "Weighted Russian Twist": [(l, u) => fDist(l[15], l[16]) < 1.3 * u, "Keep your hands together"],
+  "Calf Raise": [l => [[23, 25, 27], [24, 26, 28]].some(([a, b, c]) => l[b].visibility < .4 || l[c].visibility < .4 || fAngle(l[a], l[b], l[c]) > 150), "Keep your legs straight"]
+};
+
+/* What the arm (or leg) must look like while the rep happens. p = the side of the body being read. */
+const torsoOf = lm => Math.max(.05, fDist(sh(lm), hp(lm)));
+function techniqueFlags(name, type, lm, p, T) {
+  const s = lm[p.s], e = lm[p.e], w = lm[p.w];
+  if (type === "curl" && e.y - s.y < .3 * T) return ["Keep your elbows down by your sides"];
+  if (type === "raise" && w.y < lm[0].y - .35 * T) return ["Only up to shoulder height"];
+  if (type === "dip" && w.y < s.y + .3 * T) return ["Put your hands on the chair behind you"];
+  if (name === "Bottle Triceps Extension" && e.y > s.y) return ["Keep your elbows up by your head"];
+  if (name === "Bottle Kickback" && fAngle(e, s, lm[p.h]) > 55) return ["Keep your elbows up by your ribs"];
+  return [];
+}
+/* The finishing position a rep must reach: [true when there, what to say] */
+function finishOf(name, type) {
+  if (name === "Floor Bottle Press") return [(lm, p, T) => lm[p.w].y < lm[p.s].y - .25 * T, "Press straight up"];
+  if (type === "press" && name !== "Towel Pulldown") return [(lm, p) => lm[p.w].y < lm[0].y, "Press up above your head"];
+  if (type === "raise") return [(lm, p) => fAngle(lm[p.s], lm[p.e], lm[p.w]) > 130, "Keep your arms straight"];
+  if (type === "extend" && !/Bottle/.test(name)) return [(lm, p, T) => Math.abs(lm[p.w].y - lm[p.s].y) < .5 * T, "Punch out at shoulder height"];
+  return null;
+}
+/* Things that must stay where they are during a rep: [body point, measured from, how far it may move (in body lengths), what to say] */
+function anchorsOf(name, type, p) {
+  const list = [], hipsStill = [null, 0, .35, "Keep your body still, move only your arms"];
+  if (["curl", "press", "raise", "row"].includes(type) && !/Floor|Renegade|Table|Pull/.test(name)) list.push(hipsStill);
+  if (type === "curl" || /Bottle (Kickback|Triceps)/.test(name)) list.push([p.e, p.s, .35, "Keep your elbows still"]);
+  if (type === "pushup" || type === "dip") list.push([p.w, 0, .5, "Keep your hands planted"]);
+  return list;
+}
+
+/* where a point is, measured from another body point (from = 0: in the picture; i = null: the hips) */
+const anchorAt = (lm, i, from) => i == null ? hp(lm) : from ? { x: lm[i].x - lm[from].x, y: lm[i].y - lm[from].y } : { x: lm[i].x, y: lm[i].y };
 
 /* ---- the tracker: one per set. Feed it every frame with frame(landmarks, timeMs). ---- */
 class FormTracker {
@@ -259,7 +338,7 @@ class FormTracker {
   /* Forget the half-done rep (after "Go", a break, or losing sight of you). Counts are kept. */
   begin() {
     Object.assign(this, { phase: 0, hit: false, top: false, base: null, sm: null, w: null, trail: [], hint: null, moving: false, p: 0,
-      bad: false, badSecs: 0, lostSecs: 0, repAt: 0, swingAt: null, half: 0 });
+      bad: false, badSecs: 0, lostSecs: 0, repAt: 0, swingAt: null, half: 0, run: 0, halfAt: 0, blocked: false, side: null });
   }
   /* One back-and-forth detector: true each time the value turns round after moving at least "amp". */
   swing(v, amp) {
@@ -275,7 +354,14 @@ class FormTracker {
     if (!lm || !lm.some(p => p.visibility > .5)) { this.lost(dt); ev.push({ k: "nobody" }); return ev; }
     const c = this.cfg; if (!c) return ev;
     if (!canSee(this.name, lm)) { this.lost(dt); ev.push({ k: "hidden", text: showMe(this.name) }); return ev; }
-    this.lostSecs = 0; this.seenSecs += dt;
+    this.lostSecs = 0; this.seenSecs += dt; this.blocked = false;
+    /* the position is checked before a rep starts (a sit-up changes it on the way up) */
+    const tips = ["situp", "crunch", "legraise"].includes(c.type);      /* these lift your back on purpose */
+    if (c.kind === "move" || (c.kind === "reps" && !this.phase && (!tips || !this.top || this.p < .15)) || (c.kind === "hold" && POSTURE_BY_TYPE[c.type])) {
+      const fix = postureFix(this.name, lm);
+      if (fix) { this.postBad = (this.postBad || 0) + dt; if (this.postBad > .25) return this.wrong(fix, t, ev); }
+      else this.postBad = 0;
+    }
     if (c.kind === "move") return this.moveFrame(lm, t, dt, ev);
 
     const m = c.measure(lm); if (!m) { this.lost(dt); ev.push({ k: "hidden", text: showMe(this.name) }); return ev; }
@@ -285,7 +371,14 @@ class FormTracker {
   }
 
   /* half a second without seeing you cancels the rep in progress */
-  lost(dt) { this.hint = null; if ((this.lostSecs += dt) > .5) { this.phase = 0; this.top = false; this.sm = null; this.w = null; this.swingAt = null; this.half = 0; } }
+  lost(dt) { this.hint = null; this.blocked = true; if ((this.lostSecs += dt) > .5) { this.phase = 0; this.top = false; this.sm = null; this.w = null; this.swingAt = null; this.half = 0; this.run = 0; } }
+  /* wrong position: say what to do and forget the movement so far */
+  wrong(text, t, ev) {
+    this.blocked = true; this.hint = { text, good: false };
+    this.phase = 0; this.top = false; this.sm = null; this.w = null; this.swingAt = null; this.half = 0; this.run = 0; this.trail = [];
+    if (t - (this.wrongAt == null ? -1e9 : this.wrongAt) > 6000) { this.wrongAt = t; ev.push({ k: "cue", text, warn: true }); }
+    return ev;
+  }
 
   /* walking across the picture? (hips travelled far in the last second) */
   walking(lm, t) {
@@ -295,19 +388,28 @@ class FormTracker {
     return Math.abs(this.trail[0].x - x) > .9 * unitOf(lm);
   }
 
-  /* movement exercises: there and back, big enough, at a human speed, in one spot */
+  /* movement exercises: in position, big enough, at a human speed, in one spot, and repeated */
   moveFrame(lm, t, dt, ev) {
     const c = this.cfg;
-    if (this.walking(lm, t)) { this.w = null; this.sm = null; this.half = 0; this.hint = { text: "Stay in one spot", good: false }; return ev; }
+    if (this.walking(lm, t)) { this.w = null; this.sm = null; this.half = 0; this.run = 0; this.blocked = true; this.hint = { text: "Stay in one spot", good: false }; return ev; }
+    const zone = ZONES[this.name];
+    if (zone && !zone[0](lm, unitOf(lm))) return this.wrong(zone[1], t, ev);
     const raw = c.sig(lm, unitOf(lm));
     this.sm = this.sm == null ? raw : this.sm * .5 + raw * .5;
     if (this.swingAt == null) this.swingAt = t;
     if (this.swing(this.sm, c.amp) && t - this.repAt > 250) {
       this.repAt = this.swingAt = this.movedAt = t; this.swings++; this.moving = true;
-      if (++this.half >= c.per) { this.half = 0; this.reps++; this.clean++; ev.push({ k: "rep", clean: true, n: this.reps }); }
+      if (t - this.halfAt > 4000) { this.half = 0; this.run = 0; }        /* too long apart: not the same movement */
+      this.halfAt = t;
+      if (++this.half >= c.per) {
+        this.half = 0; this.run++;
+        /* one stray movement never counts: the first rep is added when a second one follows it */
+        for (let i = this.run === 2 ? 2 : this.run > 2 ? 1 : 0; i > 0; i--) { this.reps++; this.clean++; ev.push({ k: "rep", clean: true, n: this.reps }); }
+      }
     }
     this.hint = t - this.swingAt > 3500 ? { text: "Make the movement bigger", good: false } : { text: "Good, keep moving", good: true };
     if (!this.hint.good && t - (this.bigAt || 0) > 8000) { this.bigAt = t; ev.push({ k: "cue", text: "Make the movement bigger", warn: true }); }
+    this.blocked = this.movedAt == null || t - this.movedAt > 3500;       /* timed sets: the clock waits for you */
     if (this.movedAt != null && t - this.movedAt < 2000) this.activeSecs += dt;
     return ev;
   }
@@ -318,6 +420,7 @@ class FormTracker {
     this.trail.push(p); while (this.trail[0].t < t - 1000) this.trail.shift();
     const still = fDist(this.trail[0], p) < .45 * unitOf(lm);
     const good = m.good && still, f = !m.good ? m.flags[0] : "Hold still";
+    this.blocked = !good;
     this.hint = good ? { text: "Perfect, hold it", good: true } : { text: f, good: false };
     if (good) { this.goodSecs += dt; this.badSecs = 0; this.bad = false; }
     else if ((this.badSecs += dt) > 1 && !this.bad) { this.bad = true; this.flags[f] = (this.flags[f] || 0) + 1; ev.push({ k: "cue", text: f, warn: true }); }
@@ -325,17 +428,27 @@ class FormTracker {
   }
 
   repFrame(lm, m, t, dt, ev) {
-    const c = this.cfg, keep = c.fast ? .2 : .45;      /* the points are already steadied in camera.js */
+    const c = this.cfg;
+    /* read the same side of the body for the whole rep */
+    const best = pickSides(lm, c.type === "squat" || c.type === "lunge" ? ["s", "h", "k"] : ["s", "e", "w"], "best");
+    if (!this.phase || !this.side) this.side = best ? best[0].p : SIDES.L;
+    const side = this.side, T = torsoOf(lm), finish = finishOf(this.name, c.type);
+    m.flags = m.flags.concat(techniqueFlags(this.name, c.type, lm, side, T));
+    const keep = c.fast ? .2 : .45;      /* the points are already steadied in camera.js */
     this.sm = this.sm == null ? m.a : this.sm * keep + m.a * (1 - keep);
     if (this.swing(this.sm, 12)) this.movedAt = t;
     if (this.movedAt != null && t - this.movedAt < 2500) this.activeSecs += dt;
+    this.blocked = this.movedAt == null || t - this.movedAt > 3500;
     const p = this.p = (c.s - this.sm) / (c.s - c.t);
     const legs = c.type === "squat" || c.type === "lunge", deep = TOO_DEEP[c.type] ? (c.s - TOO_DEEP[c.type]) / (c.s - c.t) : 99;
     const hip = legs ? mid(lm[23], lm[24]) : null, foot = legs ? mid(lm[27], lm[28]) : null;
     const home = () => this.base = { y: hip.y, x: foot.x, leg: Math.max(.05, Math.abs(foot.y - hip.y)) };
 
     if (!this.phase) {
-      if (p < .3) { this.top = true; if (legs) home(); }
+      if (p < .3) {
+        this.top = true; if (legs) home();
+        this.anchors = anchorsOf(this.name, c.type, side).map(([i, from, max, text]) => ({ i, from, max, text, T, at: anchorAt(lm, i, from) }));
+      }
       if (this.top && p > .4) {
         Object.assign(this, { phase: 1, top: false, hit: false, maxP: 0, startT: t, zone: 0, tooDeep: 0, drop: 0, moved: 0, badFor: {}, said: new Set() });
       } else {
@@ -352,6 +465,8 @@ class FormTracker {
       this.drop = Math.max(this.drop, (hip.y - this.base.y) / this.base.leg);
       if (!TRAVELS.test(this.name)) this.moved = Math.max(this.moved, Math.abs(foot.x - this.base.x) / this.base.leg);
     }
+    (this.anchors || []).forEach(a => { if (fDist(anchorAt(lm, a.i, a.from), a.at) > a.max * a.T) m.flags.push(a.text); });
+    const there = !finish || finish[0](lm, side, T);
     /* coming back up before you were low (or high) enough: say so straight away */
     if (!this.hit && this.maxP >= .55 && p < this.maxP - .2 && !this.said.has("short")) { this.said.add("short"); ev.push({ k: "cue", text: c.low, warn: true }); }
     m.flags.forEach(f => {
@@ -359,10 +474,11 @@ class FormTracker {
       if (this.badFor[f] >= .4 && !this.said.has(f)) { this.said.add(f); ev.push({ k: "cue", text: f, warn: true }); }
     });
     if (p > deep) { this.tooDeep += dt; if (this.tooDeep >= .3 && !this.said.has("deep")) { this.said.add("deep"); ev.push({ k: "cue", text: "Too low, come up a little", warn: true }); } }
-    else if (p >= 1) { this.zone += dt; if (!this.hit && this.zone >= (c.fast ? .03 : .1)) { this.hit = true; ev.push({ k: "depth" }); } }
+    else if (p >= 1 && there) { this.zone += dt; if (!this.hit && this.zone >= (c.fast ? .03 : .1)) { this.hit = true; ev.push({ k: "depth" }); } }
 
     this.hint = m.flags.length ? { text: m.flags[0], good: false }
       : p > deep ? { text: "Too low. Go higher", good: false }
+      : p >= 1 && !there && !this.hit ? { text: finish[1], good: false }
       : p >= 1 ? { text: "Stop! Good. Now back", good: true }
       : this.hit ? { text: "Good. Finish the rep", good: true }
       : { text: c.low, good: false };
@@ -371,7 +487,7 @@ class FormTracker {
       this.phase = 0; this.top = true;
       if (t - this.startT < (c.fast ? 250 : 700)) return ev;      /* too quick to be a real rep: a jitter or a twitch */
       const fault = Object.keys(this.badFor).find(f => this.badFor[f] >= .4);
-      const no = !this.hit ? c.low : this.tooDeep >= .3 ? "Too low" : fault ? fault
+      const no = !this.hit ? (finish && this.maxP >= 1 ? finish[1] : c.low) : this.tooDeep >= .3 ? "Too low" : fault ? fault
         : legs && this.drop < .09 ? "Lower your hips, not just your legs" : legs && this.moved > .4 ? "Keep your feet in one spot" : "";
       if (no) { this.partial++; this.flags[no] = (this.flags[no] || 0) + 1; ev.push({ k: "partial", text: no + ". Not counted." }); }
       else { this.reps++; this.clean++; this.depthSum += Math.min(1.3, this.maxP); ev.push({ k: "rep", clean: true, n: this.reps }); }

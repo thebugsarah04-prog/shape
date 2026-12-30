@@ -1,8 +1,8 @@
 /* ==========================================================================
    pass.js  -  the "workout pass". A finished workout gives a QR code and a serial number.
    Screenshot it and add it on your other device: that day then counts there too.
-   Only passes signed with YOUR secret word are accepted (set the same word on both devices,
-   under More). The word stays on your devices. It is never in the code on GitHub.
+   Both devices use the same built-in key below, so there is nothing to set up. The signature
+   catches typing mistakes and edited numbers. (The key is in public code, so it is not a secret.)
    ========================================================================== */
 "use strict";
 
@@ -14,9 +14,9 @@ const loadScript = src => new Promise((ok, fail) => {
   document.head.appendChild(s);
 });
 
-const pairWord = () => G.get("pair", "");
+const PASS_KEY = "shape-sarah-link-2026";       /* the same on every device. Do not change it */
 async function sign(text) {
-  const enc = new TextEncoder(), key = await crypto.subtle.importKey("raw", enc.encode(pairWord()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const enc = new TextEncoder(), key = await crypto.subtle.importKey("raw", enc.encode(PASS_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(text)))).slice(0, 5).map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
 }
 const short = d => d.replace(/-/g, ""), long = d => d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6);
@@ -30,11 +30,12 @@ const lastLog = () => S.get("logs", []).filter(l => l.sets > 0 && dayDiff(l.d, t
 
 /* check a pass and count it. Returns the message to show. */
 async function usePass(text) {
-  if (!pairWord()) return "First set your secret word under More (the same word on both devices).";
-  const m = String(text).toUpperCase().match(/SHAPE-(\d{8})-(\d+)-(\d+)-(\d+)-(\d{8})-([0-9A-F]{10})/);
+  /* forgive what phones do when you type: spaces, long dashes, the letter O for zero */
+  const typed = String(text).toUpperCase().replace(/\s+/g, "").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/SHAPE-.*/, x => "SHAPE-" + x.slice(6).replace(/O/g, "0"));
+  const m = typed.match(/SHAPE-(\d{8})-(\d+)-(\d+)-(\d+)-(\d{8})-([0-9A-F]{10})/);
   if (!m) return "That is not a workout pass.";
   const [all, day, sets, planned, min, start, sig] = m;
-  if (await sign(all.slice(0, -11)) !== sig) return "Rejected. The pass was changed, or the secret word on this device is different.";
+  if (await sign(all.slice(0, -11)) !== sig) return "That number does not match. Check it against the other screen. If it was made before today's update, press Show my pass there again.";
   const d = long(day), age = dayDiff(d, tdy());
   if (age < 0 || age > 6) return "Rejected. That pass is from " + d + ". Passes work for 7 days.";
   if (isDone(d)) return "Already counted: " + d + " is done on this device.";
@@ -71,7 +72,6 @@ function passWindow(html) {
 async function showPass() {
   const log = lastLog();
   if (!log) return toast("Finish a workout first.");
-  if (!pairWord()) return toast("First set your secret word under More.");
   const code = await makePass(log);
   let qr = "";
   try { await loadScript(QR_MAKE); const q = qrcode(0, "M"); q.addData(code, "Alphanumeric"); q.make(); qr = q.createDataURL(8, 32); } catch (e) {}

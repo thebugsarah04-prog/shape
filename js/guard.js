@@ -169,7 +169,7 @@ class SetGuard {
     if (this.state === "stance") return this.stanceFrame(lm, there);
     if (this.state === "setup") {
       if (!sees) { this.held("still", false); this.held("any", false); return this.show(there ? showMe(this.name) : "Step into the picture", false); }
-      const fix = this.placement(lm) || placeFix(this.name, lm);
+      const fix = postureFix(this.name, lm) || this.placement(lm) || placeFix(this.name, lm);
       if (fix && this.held("fix", true) < 15000) { this.held("still", false); this.held("any", false); return this.correct(fix); }   /* after 15 s it moves on anyway */
       const pos = this.startOk(lm), type = this.trk.cfg && this.trk.cfg.type;
       const a = this.held("still", still && pos), b = this.held("any", still);
@@ -216,8 +216,8 @@ class SetGuard {
       else if (t - this.backAt > 1000 && !this.still(lm)) { this.hooks.say("I see you. Carry on."); return this.go("resume"); }
     }
     const events = sees ? this.trk.frame(lm, t) : [];
-    const rep = events.find(e => e.k === "rep");
-    if (rep) { this.go(rest ? "skiprest" : "resume"); return this.hooks.on("rep", rep); }
+    const reps = events.filter(e => e.k === "rep");
+    if (reps.length) { this.go(rest ? "skiprest" : "resume"); return reps.forEach(r => this.hooks.on("rep", r)); }
     if (!rest) {
       if (c && c.kind === "hold" && this.held("good", sees && this.trk.hint && this.trk.hint.good) > 2000) return this.go("resume");
       if (sees && this.waved(lm)) return this.go("resume");
