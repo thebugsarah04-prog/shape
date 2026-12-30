@@ -116,3 +116,4 @@ ul.pl{margin:6px 0}ul.pl li{display:flex;justify-content:space-between;gap:10px;
 #pass img{width:100%;max-width:300px;background:#fff;border-radius:12px}
 .serial{font:600 .95rem monospace;word-break:break-all;color:var(--ac2)}
 #pass .row{justify-content:center}
+#pass video.scan{width:100%;aspect-ratio:3/4;max-height:60vh;object-fit:cover;background:#000;border-radius:12px}
