@@ -61,6 +61,36 @@ async function readShot(file) {
   return "";
 }
 
+/* live scanner: point this device's camera at the QR code on the other screen */
+async function scanPass() {
+  passWindow(`<h3>Scan a pass</h3><video class="scan" playsinline muted></video><p class="mut scanmsg">Starting the camera…</p>`);
+  const video = $("#pass video"), note = $("#pass .scanmsg"), canvas = document.createElement("canvas");
+  const open = () => video.isConnected && !$("#pass").hidden;          /* false once Done is pressed */
+  let stream;
+  try {
+    await loadScript(QR_READ);
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } } });
+    video.srcObject = stream; await video.play();
+    note.textContent = "Hold the QR code on your other screen in front of this camera.";
+    while (open()) {
+      if (video.videoWidth) {
+        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        const x = canvas.getContext("2d", { willReadFrequently: true }); x.drawImage(video, 0, 0);
+        const found = jsQR(x.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+        if (found && /SHAPE-/i.test(found.data)) {
+          const msg = await usePass(found.data);
+          if (open()) passWindow("<p>" + esc(msg) + "</p>");
+          break;
+        }
+      }
+      await new Promise(r => setTimeout(r, 200));
+    }
+  } catch (e) {
+    if (open()) note.textContent = e.name === "NotAllowedError" ? "The camera is blocked. Allow the camera for this site, then try again."
+      : "Could not start the scanner. Check your camera and internet, or type the serial number instead.";
+  } finally { if (stream) stream.getTracks().forEach(t => t.stop()); }   /* camera light off */
+}
+
 /* ---- the window ---- */
 function passWindow(html) {
   let el = $("#pass");
@@ -77,18 +107,19 @@ async function showPass(date) {                                     /* no date =
   try { await loadScript(QR_MAKE); const q = qrcode(0, "M"); q.addData(code, "Alphanumeric"); q.make(); qr = q.createDataURL(8, 32); } catch (e) {}
   passWindow(`<h3>Workout pass · ${log.d}</h3><p>${log.sets} of ${log.planned} sets, ${log.min} min</p>
     ${qr ? `<img src="${qr}" alt="QR code">` : "<p class='mut'>The QR picture needs internet the first time. The serial number works without it.</p>"}
-    <p class="serial">${code}</p><p class="mut">Screenshot this, then add it on your other device.</p>`);
+    <p class="serial">${code}</p><p class="mut">On your other device, press Scan QR code and point it here.</p>`);
 }
 function passCard() {
   return `<div class="card"><h3>Workout pass</h3>
     ${lastLog() ? '<div class="row"><button class="b sm" data-act="showpass">Show my pass</button></div>' : ""}
     <p class="mut">Trained on your other device? Add its pass here.</p>
-    <div class="row"><label class="alt sm filebtn">Choose screenshot<input type="file" accept="image/*" class="pshot" hidden></label></div>
+    <div class="row"><button class="b sm" data-act="scanpass">Scan QR code</button><label class="alt sm filebtn">Choose screenshot<input type="file" accept="image/*" class="pshot" hidden></label></div>
     <div class="row"><input class="fld pcode" placeholder="or type the serial number" aria-label="Serial number"><button class="alt sm" data-act="usepass">Add</button></div></div>`;
 }
 document.addEventListener("click", async e => {
   const a = e.target.closest("[data-act]"); if (!a) return;
   if (a.dataset.act === "showpass") showPass(a.dataset.d);
+  else if (a.dataset.act === "scanpass") scanPass();
   else if (a.dataset.act === "usepass") passWindow("<p>" + esc(await usePass($(".pcode", a.parentElement).value)) + "</p>");
 });
 document.addEventListener("change", async e => {
