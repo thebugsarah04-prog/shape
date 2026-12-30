@@ -3,7 +3,7 @@
    ========================================================================== */
 "use strict";
 
-const TABS = ["today", "plan", "coach", "habits", "lib", "progress", "more"];
+const TABS = ["today", "history", "plan", "coach", "habits", "lib", "progress", "more"];
 let curTab = "today", installEvt = null, pushSecret = "";
 
 function showTab(t) {
@@ -14,7 +14,7 @@ function showTab(t) {
   window.scrollTo(0, 0);
 }
 function renderAll() {
-  checkBadges(false); renderToday(); appendTodayExtras(); renderPlan(); renderCoach(); renderHabits(); renderLib(); renderProgress(); renderMore(); saveState();
+  checkBadges(false); renderToday(); appendTodayExtras(); renderHistory(); renderPlan(); renderCoach(); renderHabits(); renderLib(); renderProgress(); renderMore(); saveState();
 }
 
 /* ---------- More ---------- */
@@ -112,6 +112,8 @@ window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); instal
 let shownDay = tdy();
 document.addEventListener("visibilitychange", () => { if (!document.hidden && tdy() !== shownDay && $("#run").hidden) { shownDay = tdy(); advanceStage(); renderAll(); reviewLastWeek(); } });
 
+/* ask the phone not to clear your saved ticks and history when it is low on space */
+try { navigator.storage.persist(); } catch (e) {}
 applyLook(); startDate(); stageState(); advanceStage(); renderCoach(); setMode("g"); renderAll(); showTab("today"); reviewLastWeek();
 /* Shortcuts from a long press on the app icon */
 const go = new URLSearchParams(location.search).get("go");

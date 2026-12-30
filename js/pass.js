@@ -25,8 +25,8 @@ async function makePass(log) {
   const body = ["SHAPE", short(log.d), log.sets, log.planned, log.min, short(startDate())].join("-");
   return body + "-" + await sign(body);
 }
-/* the newest finished workout from the last 7 days that has real sets */
-const lastLog = () => S.get("logs", []).filter(l => l.sets > 0 && dayDiff(l.d, tdy()) < 7).sort((a, b) => a.d < b.d ? 1 : -1)[0];
+/* the newest finished workout from the last 31 days that has real sets */
+const lastLog = () => S.get("logs", []).filter(l => l.sets > 0 && dayDiff(l.d, tdy()) < 31).sort((a, b) => a.d < b.d ? 1 : -1)[0];
 
 /* check a pass and count it. Returns the message to show. */
 async function usePass(text) {
@@ -37,7 +37,7 @@ async function usePass(text) {
   const [all, day, sets, planned, min, start, sig] = m;
   if (await sign(all.slice(0, -11)) !== sig) return "That number does not match. Check it against the other screen. If it was made before today's update, press Show my pass there again.";
   const d = long(day), age = dayDiff(d, tdy());
-  if (age < 0 || age > 6) return "Rejected. That pass is from " + d + ". Passes work for 7 days.";
+  if (age < 0 || age > 30) return "Rejected. That pass is from " + d + ". Passes work for 31 days.";
   if (isDone(d)) return "Already counted: " + d + " is done on this device.";
   if (long(start) < startDate()) S.set("sd", long(start));            /* so both devices count the same weeks */
   S.set("done", S.get("done", []).concat(d));
@@ -69,8 +69,8 @@ function passWindow(html) {
   el.hidden = false;
   $("#pclose").onclick = () => { el.hidden = true; syncWidget(); };      /* a tap, so Android lets the widget update */
 }
-async function showPass() {
-  const log = lastLog();
+async function showPass(date) {                                     /* no date = your newest workout */
+  const log = date ? S.get("logs", []).find(l => l.d === date) : lastLog();
   if (!log) return toast("Finish a workout first.");
   const code = await makePass(log);
   let qr = "";
@@ -83,16 +83,16 @@ function passCard() {
   return `<div class="card"><h3>Workout pass</h3>
     ${lastLog() ? '<div class="row"><button class="b sm" data-act="showpass">Show my pass</button></div>' : ""}
     <p class="mut">Trained on your other device? Add its pass here.</p>
-    <div class="row"><label class="alt sm filebtn">Choose screenshot<input type="file" accept="image/*" id="pshot" hidden></label></div>
-    <div class="row"><input id="pcode" class="fld" placeholder="or type the serial number" aria-label="Serial number"><button class="alt sm" data-act="usepass">Add</button></div></div>`;
+    <div class="row"><label class="alt sm filebtn">Choose screenshot<input type="file" accept="image/*" class="pshot" hidden></label></div>
+    <div class="row"><input class="fld pcode" placeholder="or type the serial number" aria-label="Serial number"><button class="alt sm" data-act="usepass">Add</button></div></div>`;
 }
 document.addEventListener("click", async e => {
   const a = e.target.closest("[data-act]"); if (!a) return;
-  if (a.dataset.act === "showpass") showPass();
-  else if (a.dataset.act === "usepass") passWindow("<p>" + esc(await usePass($("#pcode").value)) + "</p>");
+  if (a.dataset.act === "showpass") showPass(a.dataset.d);
+  else if (a.dataset.act === "usepass") passWindow("<p>" + esc(await usePass($(".pcode", a.parentElement).value)) + "</p>");
 });
 document.addEventListener("change", async e => {
-  if (e.target.id !== "pshot" || !e.target.files[0]) return;
+  if (!e.target.classList.contains("pshot") || !e.target.files[0]) return;
   let msg;
   try { const code = await readShot(e.target.files[0]); msg = code ? await usePass(code) : "I could not find a QR code in that picture. Type the serial number instead."; }
   catch (x) { msg = "Could not read the picture. It needs internet the first time. You can type the serial number instead."; }

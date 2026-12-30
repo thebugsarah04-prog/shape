@@ -55,7 +55,7 @@ function goalSession(id, stage) {
   const warm = pick("W", 3, stage, turn, used), cool = pick("S", 3, stage, turn, used);
   /* take from each muscle in turn, newest first */
   const lists = (id === "gentle" ? ["W", "S", "G", "C", "A", "T", "K"] : ["T", "G", "C", "A", "U", "K"]).map(m => Object.values(EX)
-    .filter(e => e.t === m && inGoal(e, id) && e.u <= stage && ownsEq(e.eq) && !used.has(e.n)).sort((a, b) => b.u - a.u)).filter(l => l.length);
+    .filter(e => e.t === m && inGoal(e, id) && e.u <= stage && ownsEq(e.eq) && !used.has(e.n) && !LEFT_OUT.includes(e.n)).sort((a, b) => b.u - a.u)).filter(l => l.length);
   const names = [];
   for (let r = 0; names.length < 8 && r < 40; r++) { const l = lists[(r + turn) % lists.length], e = l[(turn + Math.floor(r / lists.length)) % l.length]; if (!names.includes(e.n)) names.push(e.n); }
   return { t: GOALS[id].t, blocks: [
@@ -73,7 +73,7 @@ function setHard(n, on) {
 }
 function easierThan(n, used) {
   const e = EX[n];
-  const pool = Object.values(EX).filter(x => x.t === e.t && x.n !== n && x.u <= Math.min(e.u, stageNo()) && ownsEq(x.eq) && !isHard(x.n) && !used.includes(x.n) && (e.unit === x.unit || e.t === "W" || e.t === "S"));
+  const pool = Object.values(EX).filter(x => x.t === e.t && x.n !== n && !LEFT_OUT.includes(x.n) && x.u <= Math.min(e.u, stageNo()) && ownsEq(x.eq) && !isHard(x.n) && !used.includes(x.n) && (e.unit === x.unit || e.t === "W" || e.t === "S"));
   const same = pool.filter(x => x.c && x.c === e.c);
   const list = (same.length ? same : pool).sort((a, b) => b.u - a.u);
   return list.length ? list[0].n : n;
@@ -82,9 +82,12 @@ function easierThan(n, used) {
 /* ---- choosing exercises ---- */
 const ownsEq = eq => eq === "B" || G.get("eq", { D: true, C: true, W: true, P: false })[eq];
 
+/* never put into a workout for you (they are still in the Library) */
+const LEFT_OUT = ["Wrist Circles", "Ankle Circles"];
+
 /* The newest unlocked exercises of one muscle, rotated by "turn" so days differ. */
 function pick(muscle, count, stage, turn, used) {
-  const pool = Object.values(EX).filter(e => e.t === muscle && e.u <= stage && ownsEq(e.eq) && !used.has(e.n))
+  const pool = Object.values(EX).filter(e => e.t === muscle && e.u <= stage && ownsEq(e.eq) && !used.has(e.n) && !LEFT_OUT.includes(e.n))
     .sort((a, b) => b.u - a.u);
   const fresh = pool.slice(0, Math.max(count * 4, 8)), out = [];
   for (let i = 0; i < fresh.length && out.length < count; i++) {

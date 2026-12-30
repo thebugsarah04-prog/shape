@@ -19,7 +19,7 @@ function sugarCard() {
     <p class="mut">Tap each time you have one.${today.length ? " Today: " + esc(today.join(", ")) + "." : " Nothing today."}</p>
     <div class="chips wrap">${sugarList().map(s => `<button data-act="sugar" data-s="${esc(s)}">+ ${esc(s)}</button>`).join("")}</div>
     <div class="row"><input type="text" class="fld grow newsugar" maxlength="30" placeholder="Add your own, e.g. Tea" aria-label="New sugar item"><button class="alt sm" data-act="addsugar">Add</button></div>
-    ${S.get("sugars", []).length ? `<div class="chips wrap">${S.get("sugars", []).map(s => `<button data-act="delsugar" data-s="${esc(s)}" aria-label="Remove ${esc(s)}">✕ ${esc(s)}</button>`).join("")}</div>` : ""}
+    ${S.get("sugars", []).length ? `<details><summary>My own items (${S.get("sugars", []).length})</summary><ul class="pl">${S.get("sugars", []).map(s => `<li><b>${esc(s)}</b><button class="alt sm" data-act="delsugar" data-s="${esc(s)}">Delete</button></li>`).join("")}</ul></details>` : ""}
     ${today.length ? '<button class="alt sm" data-act="unsugar">Undo last</button>' : ""}</div>`;
 }
 
@@ -57,6 +57,7 @@ document.addEventListener("click", e => {
   const act = a.dataset.act;
   if (act === "addsugar" || act === "delsugar") {                     /* your own list; adding one does not count it */
     const name = act === "addsugar" ? $(".newsugar", a.parentElement).value.trim() : a.dataset.s; if (!name) return toast("Type a name first.");
+    if (act === "delsugar" && !confirm("Delete " + name + " from your list?")) return;
     const own = S.get("sugars", []).filter(s => s !== name);
     if (act === "addsugar" && !SUGARS.includes(name)) own.push(name);
     S.set("sugars", own); renderHabits(); renderToday(); appendTodayExtras(); return;

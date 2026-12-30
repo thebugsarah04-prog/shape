@@ -24,8 +24,44 @@ const BADGES = [
   { n: "Water habit",         d: "Hit your water goal on 7 days.",        ok: () => Object.values(S.get("water", {})).filter(c => c >= waterGoal()).length >= 7 },
   { n: "Sugar control",       d: "Stay inside your limit for a week.",    ok: () => dayDiff(startDate(), tdy()) >= 7 && Object.keys(S.get("sugar", {})).length > 0 && sugarWeek(1) <= sugarLimit() },
   { n: "Picture proof",       d: "Add a progress photo.",                 ok: () => !!S.get("photoN", 0) },
-  { n: "Honest logger",       d: "Log your weight 4 times.",              ok: () => S.get("w", []).length >= 4 }
+  { n: "Honest logger",       d: "Log your weight 4 times.",              ok: () => S.get("w", []).length >= 4 },
+  { n: "100 squats",          d: "100 squat reps, all sessions together.",  ok: () => repsOf(/Squat/) >= 100 },
+  { n: "500 squats",          d: "500 squat reps.",                        ok: () => repsOf(/Squat/) >= 500 },
+  { n: "1000 squats",         d: "1,000 squat reps.",                      ok: () => repsOf(/Squat/) >= 1000 },
+  { n: "100 lunges",          d: "100 lunge reps.",                        ok: () => repsOf(/Lunge/) >= 100 },
+  { n: "100 bridges",         d: "100 bridge or hip thrust reps.",         ok: () => repsOf(/Bridge|Thrust/) >= 100 },
+  { n: "200 ab reps",         d: "200 reps of stomach exercises.",         ok: () => repsOf(null, "C") >= 200 },
+  { n: "200 arm reps",        d: "200 reps of arm exercises.",             ok: () => repsOf(null, "A") >= 200 },
+  { n: "Morning starter",     d: "Your first morning warm-up.",            ok: () => S.get("am", []).length >= 1 },
+  { n: "First bedtime",       d: "Your first bedtime session.",            ok: () => S.get("pm", []).length >= 1 }
 ];
+
+/* reps from your workout diary, by name or by muscle, optionally only the last few days */
+function repsOf(name, muscle, days) {
+  return history_().filter(h => !days || dayDiff(h.d, tdy()) < days).reduce((a, h) => a + h.ex.reduce((b, e) =>
+    b + (e.unit !== "s" && (!name || name.test(e.n)) && (!muscle || (EX[e.n] && EX[e.n].t === muscle)) ? e.amt : 0), 0), 0);
+}
+function setsOf(muscles) {
+  return history_().filter(h => dayDiff(h.d, tdy()) < 7).reduce((a, h) => a + h.ex.reduce((b, e) => b + (EX[e.n] && muscles.includes(EX[e.n].t) ? e.sets : 0), 0), 0);
+}
+const lastDays = key => S.get(key, []).filter(d => dayDiff(d, tdy()) < 7).length;
+/* KEEP-IT achievements: counted over the last 7 days, so they are only yours while you keep going. [name, what, goal, how much you have] */
+const LIVE = [
+  ["Thigh power", "thigh sets", 6, () => setsOf(["T"])],
+  ["Glute power", "glute sets", 6, () => setsOf(["G"])],
+  ["Stomach of steel", "stomach sets", 6, () => setsOf(["C"])],
+  ["Toned arms", "arm and upper-body sets", 6, () => setsOf(["A", "U"])],
+  ["Squat queen", "squat reps", 60, () => repsOf(/Squat/, null, 7)],
+  ["Morning glow", "morning warm-ups", 3, () => lastDays("am")],
+  ["Sweet dreams", "bedtime sessions", 3, () => lastDays("pm")],
+  ["Water keeper", "days at your water goal", 4, () => Object.entries(S.get("water", {})).filter(([d, c]) => dayDiff(d, tdy()) < 7 && c >= waterGoal()).length]
+];
+function liveCard() {
+  return `<div class="card"><h3>Keep-it achievements</h3><p class="mut">Counted over the last 7 days. Stop doing it and you lose it.</p><div class="badges">${LIVE.map(([n, what, goal, have]) => {
+    const h = have(), on = h >= goal;
+    return `<div class="bd ${on ? "on" : ""}"><b>${on ? "🔥 " : ""}${n}</b><span>${Math.min(h, goal)} of ${goal} ${what}</span><span>${on ? "Yours. Keep it up." : "Not yours yet."}</span></div>`;
+  }).join("")}</div></div>`;
+}
 const done = () => S.get("done", []);
 /* A badge stays yours once earned. */
 function checkBadges(announce) {
@@ -88,9 +124,23 @@ function weeklyReport() {
   const i = info(), first = parseYmd(sundayOf(tdy())), from = ymd(first), to = ymd(addDays(first, 6));
   const logs = S.get("logs", []).filter(l => l.d >= from && l.d <= to), min = logs.reduce((a, l) => a + (l.min || 0), 0);
   const count = key => S.get(key, []).filter(d => d >= from && d <= to).length;
-  const wt = S.get("w", []).slice(-1)[0];
-  return [`${NAME}'s week ${i.week + 1} (${from} to ${to})`, `Workouts: ${i.inWeek} of ${TARGET}`, `Training time: ${min} min`, `Sets finished: ${logs.reduce((a, l) => a + (l.sets || 0), 0)}`,
-    `Morning warm-ups: ${count("am")} · Bedtime: ${count("pm")}`, `Sugar: ${sugarWeek(0)} of ${sugarLimit()}`, `Streak: ${i.streak}`, wt ? `Weight: ${wt.k} kg` : "Weight: not logged", `Stage: ${STAGES[stageNo() - 1].n}`].join("\n");
+  const wt = S.get("w", []).slice(-1)[0], inWeek = d => d >= from && d <= to;
+  const sessions = allSessions().filter(h => inWeek(h.d)).reverse(), saved = history_().filter(h => inWeek(h.d));
+  const total = {}; saved.forEach(h => h.ex.forEach(e => { if (e.unit !== "s") total[e.n] = (total[e.n] || 0) + e.amt; }));
+  const top = Object.entries(total).sort((a, b) => b[1] - a[1]), reps = top.reduce((a, x) => a + x[1], 0);
+  const muscles = ["T", "G", "C", "A", "U"].map(m => TAGS[m] + " " + saved.reduce((a, h) => a + h.ex.reduce((b, e) => b + (EX[e.n] && EX[e.n].t === m ? e.sets : 0), 0), 0));
+  const cam = {}; saved.forEach(h => (h.cam || []).forEach(e => Object.keys(e.flags || {}).forEach(f => cam[f] = (cam[f] || 0) + e.flags[f])));
+  const fix = Object.entries(cam).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const lastFrom = ymd(addDays(first, -7)), lastMin = S.get("logs", []).filter(l => l.d >= lastFrom && l.d < from).reduce((a, l) => a + (l.min || 0), 0);
+  const lastWorkouts = done().filter(d => d >= lastFrom && d < from).length;
+  const water = Object.entries(S.get("water", {})).filter(([d]) => inWeek(d)), allMin = sessions.reduce((a, h) => a + h.min, 0);
+  return [`${NAME}'s week ${i.week + 1} (${from} to ${to})`, "",
+    `Workouts: ${i.inWeek} of ${TARGET} (last week ${lastWorkouts})`, `Workout time: ${min} min (last week ${lastMin})`, `All sessions together: ${allMin} min`,
+    `Sets finished: ${logs.reduce((a, l) => a + (l.sets || 0), 0)}`, `Reps done: ${reps}`, `Morning warm-ups: ${count("am")} · Bedtime: ${count("pm")}`, "",
+    "Day by day:", ...(sessions.length ? sessions.map(h => `  ${DAYS[parseYmd(h.d).getDay()].slice(0, 3)}: ${SESSION_NAMES[h.mode]}, ${h.min} min, ${h.sets} of ${h.planned} sets`) : ["  nothing yet"]), "",
+    "Sets by body part: " + muscles.join(", "), "Most done: " + (top.slice(0, 3).map(([n, v]) => n + " " + v).join(", ") || "nothing yet"),
+    "To improve: " + (fix.map(([f, n]) => f + " (" + n + ")").join(", ") || "no camera notes yet"), "",
+    `Water: ${water.reduce((a, [, c]) => a + c, 0)} cups`, `Sugar: ${sugarWeek(0)} of ${sugarLimit()}`, `Streak: ${i.streak}`, wt ? `Weight: ${wt.k} kg` : "Weight: not logged", `Stage: ${STAGES[stageNo() - 1].n}`].join("\n");
 }
 
 /* ---------- photos (IndexedDB, on this device only) ---------- */
@@ -134,6 +184,7 @@ function renderProgress() {
     <div class="row">${MEAS.map(([k, n]) => `<label class="grow">${n}<input type="number" step="0.1" id="m_${k}" value="${mLast && mLast[k] ? mLast[k] : ""}"></label>`).join("")}</div>
     <div class="row"><button class="b" id="msave">Save today’s measurements</button></div>
     ${mFirst && meas.length > 1 ? `<table class="tbl">${MEAS.filter(([k]) => mFirst[k] && mLast[k]).map(([k, n]) => { const df = mLast[k] - mFirst[k]; return `<tr><td>${n}</td><td>${mFirst[k]} → ${mLast[k]}</td><td>${df > 0 ? "+" : ""}${df.toFixed(1)} cm</td></tr>`; }).join("")}</table>` : '<p class="mut">Use a tape every 2 to 4 weeks, same time of day. This is far more accurate than any camera estimate.</p>'}</div>
+  ${liveCard()}
   <div class="card"><h3>Achievements (${earned.length} of ${BADGES.length})</h3><div class="badges">${BADGES.map(b => `<div class="bd ${earned.includes(b.n) ? "on" : ""}"><b>${earned.includes(b.n) ? "🏅 " : ""}${esc(b.n)}</b><span>${esc(b.d)}</span></div>`).join("")}</div></div>
   <div class="card" id="proofc"></div>
   <div class="card"><h3>Calendar</h3>${calendarHtml()}</div>

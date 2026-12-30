@@ -4,7 +4,7 @@
    ========================================================================== */
 "use strict";
 
-const APP_VERSION = "3.8.1";
+const APP_VERSION = "3.9.0";
 
 window.ShapeAPI = {
   version: APP_VERSION,

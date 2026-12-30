@@ -289,6 +289,10 @@ async function finishRun() {
     }
     return `<li><b>${esc(e.n)}</b><span>${e.sets} sets · ${e.unit === "s" ? fmtSecs(e.amt) : e.amt + " reps"}${extra}</span></li>`;
   }).join("");
+  /* the diary keeps everything, counted or not */
+  const now = new Date(), cam = RUN.cam ? Object.values(RUN.rec) : [];
+  if (Object.keys(RUN.ex).length) addHistory({ d: tdy(), at: pad(now.getHours()) + ":" + pad(now.getMinutes()), mode: RUN.mode, title: RUN.title, min, sets: RUN.setsDone, planned, counts, cam,
+    ex: Object.values(RUN.ex).map(e => ({ n: e.n, unit: e.unit, sets: e.sets, amt: e.amt, pace: e.pace.length ? +(e.pace.reduce((a, b) => a + b, 0) / e.pace.length).toFixed(1) : 0 })) });
   if (counts) markDone(RUN.mode, min, RUN.setsDone, planned);
   if (counts && main) { dropRun("main"); dropRun("rescue"); }        /* today is done, nothing left waiting */
   say(counts ? "Workout complete. Great work!" : "Session ended.", true); beep(990, 400);
