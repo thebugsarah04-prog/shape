@@ -67,16 +67,26 @@ function rx(name, kind, adjKey) {
   const e = EX[name], ph = STAGES[stageNo() - 1], a = ADJ[adjKey || "n"], light = kind === "warm" || kind === "cool";
   const mine = (S.get("boost", {})[e.t]) || { s: 0, r: 0 };            /* your own extra sets and reps for this muscle */
   const own = S.get("own", {})[name] || { s: 0, a: 0 };                /* your own change for this one exercise */
-  const sets = Math.max(1, (light ? 1 : Math.max(1, (kind === "cardio" ? 2 : ph.sets) + mine.s - a.ds)) + own.s);
+  const fix = S.get("fix", {})[name];                                 /* numbers you typed yourself: used exactly, until you change them */
+  const sets = fix ? fix.s : Math.max(1, (light ? 1 : Math.max(1, (kind === "cardio" ? 2 : ph.sets) + mine.s - a.ds)) + own.s);
   const f = light ? 1 : ph.f * factor() * a.m * (1 + mine.r / 100);
-  const amt = Math.max(e.unit === "s" ? 5 : 3, Math.round(e.amt * f) + own.a);
+  const amt = fix ? fix.a : Math.max(e.unit === "s" ? 5 : 3, Math.round(e.amt * f) + own.a);
   const rest = kind === "block" ? +G.get("rest", 0) || ph.rest : kind === "cardio" ? +G.get("rest", 0) || 25 : 10;
   return Object.assign({}, e, { sets, amt, rest, tempo: ph.tempo, kind });
 }
 /* add (or take away) sets and reps/seconds for one exercise; it is remembered */
 function addOwn(name, s, a) {
+  const fixed = S.get("fix", {});
+  if (fixed[name]) { setFix(name, fixed[name].s + s, fixed[name].a + a); return; }
   const all = S.get("own", {}), o = all[name] || { s: 0, a: 0 };
   all[name] = { s: o.s + s, a: o.a + a }; S.set("own", all);
+}
+/* your own numbers for one exercise (null = back to the plan's numbers) */
+function setFix(name, sets, amt) {
+  const all = S.get("fix", {}), own = S.get("own", {}), secs = EX[name].unit === "s";
+  if (sets == null) { delete all[name]; delete own[name]; S.set("own", own); }
+  else all[name] = { s: Math.min(10, Math.max(1, Math.round(sets) || 1)), a: Math.min(secs ? 900 : 200, Math.max(secs ? 5 : 1, Math.round(amt) || 0)) };
+  S.set("fix", all);
 }
 const rxText = r => r.sets + " × " + (r.unit === "s" ? fmtSecs(r.amt) : r.amt + " reps") + (r.each ? " each side" : "");
 

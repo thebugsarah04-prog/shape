@@ -15,9 +15,28 @@ function exRow(n, ctx) {
     swap = `<label>Swap this exercise<select data-act="swap" data-d="${planId(ctx.dow) || 4}" data-o="${esc(o)}">${alts.map(k => `<option ${k === n ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></label>`;
   }
   const wt = x.eq === "D" ? `<label>Weight used (kg)<input type="number" step="0.5" min="0" data-act="wt" data-n="${esc(n)}" value="${S.get("wts", {})[n] || ""}" placeholder="optional"></label>` : "";
-  return `<li><button class="ex" data-act="tog" aria-expanded="false"><b>${esc(n)}</b><span>${right}</span></button>
+  return `<li data-ex="${esc(n)}" data-kind="${ctx.kind || ""}" data-adj="${ctx.adj || ""}"><button class="ex" data-act="tog" aria-expanded="false"><b>${esc(n)}</b><span>${right}</span></button>
   <div class="tip" hidden><p>${esc(x.tip)}</p><p class="mut">${isHard(n) ? "Saved for later (Advanced)" : LEVELS[levelOf(x.u)]} · ${TAGS[x.t]} · Needs: ${EQUIP[x.eq]} · ${formKind(n) === "reps" ? "📷 counts reps and checks depth" : formKind(n) === "move" ? "📷 counts your movement" : "📷 checks your position"}</p>
-  <div class="row"><a class="lnk" href="${esc(ytLink(n))}" target="_blank" rel="noopener">▶ Watch on YouTube</a><button class="alt sm" data-act="coach" data-n="${esc(n)}">Open in Coach</button><button class="alt sm" data-act="hard" data-n="${esc(n)}">${isHard(n) ? "I can do this now" : "Too hard for me"}</button></div>${wt}${swap}</div></li>`;
+  <div class="row"><a class="lnk" href="${esc(ytLink(n))}" target="_blank" rel="noopener">▶ Watch on YouTube</a><button class="alt sm" data-act="coach" data-n="${esc(n)}">Open in Coach</button><button class="alt sm" data-act="hard" data-n="${esc(n)}">${isHard(n) ? "I can do this now" : "Too hard for me"}</button></div>${mineBox(n, ctx)}${wt}${swap}</div></li>`;
+}
+/* the Sets and Reps / Time boxes inside an exercise */
+function mineBox(n, ctx) {
+  const r = rx(n, ctx.kind || "block", ctx.adj), num = (part, label, v, max) => `<label class="grow">${label}<input type="number" inputmode="numeric" min="0" max="${max}" data-act="fix" data-p="${part}" value="${v}"></label>`;
+  return `<p class="mine"><b>My numbers</b></p><div class="row">${num("sets", "Sets", r.sets, 10)}${r.unit === "s"
+    ? num("min", "Minutes", Math.floor(r.amt / 60), 15) + num("sec", "Seconds", r.amt % 60, 59)
+    : num("reps", r.each ? "Reps each side" : "Reps", r.amt, 200)}</div>
+  <div class="row"><button class="alt sm" data-act="unfix">Use the plan's numbers</button><span class="mut">${S.get("fix", {})[n] ? "Saved: yours" : "Now: the plan's"}</span></div>`;
+}
+/* show new numbers on every row of that exercise, without closing what is open */
+function paintRows(n) {
+  $$("li[data-ex]").filter(li => li.dataset.ex === n).forEach(li => {
+    const ctx = { kind: li.dataset.kind, adj: li.dataset.adj || undefined };
+    if (ctx.kind) li.querySelector(".ex span").textContent = rxText(rx(n, ctx.kind, ctx.adj));
+    const tip = li.querySelector(".tip"), r = rx(n, ctx.kind || "block", ctx.adj);
+    const v = { sets: r.sets, reps: r.amt, min: Math.floor(r.amt / 60), sec: r.amt % 60 };
+    tip.querySelectorAll("[data-p]").forEach(i => i.value = v[i.dataset.p]);
+    tip.querySelector('[data-act="unfix"]').nextElementSibling.textContent = S.get("fix", {})[n] ? "Saved: yours" : "Now: the plan's";
+  });
 }
 function blockCard(b, adj, dow) {
   return `<div class="card"><h3>${esc(b.h)}</h3><ul>${b.names.map((n, i) => exRow(n, { kind: b.kind, adj, dow, orig: b.orig && b.orig[i] })).join("")}</ul></div>`;
@@ -126,6 +145,7 @@ document.addEventListener("click", e => {
   const a = e.target.closest("[data-act]"); if (!a) return;
   const act = a.dataset.act;
   if (act === "tog") { const d = a.nextElementSibling; d.hidden = !d.hidden; a.setAttribute("aria-expanded", String(!d.hidden)); }
+  else if (act === "unfix") { const n = a.closest("li").dataset.ex; setFix(n, null); paintRows(n); toast("Back to the plan's numbers"); }
   else if (act === "coach") { $("#cx").value = a.dataset.n; coachPick(); showTab("coach"); }
   else if (act === "adj") { const m = S.get("adj", {}); m[tdy()] = a.dataset.k; S.set("adj", m); renderToday(); appendTodayExtras(); }
   else if (act === "start") startRun(a.dataset.mode);
@@ -141,6 +161,10 @@ document.addEventListener("change", e => {
   const a = e.target.closest("[data-act]"); if (!a) return; const act = a.dataset.act;
   if (act === "daypick") { setDayPlan(+a.dataset.d, a.value); renderAll(); toast(DAYS[a.dataset.d] + ": " + planTitle(a.value)); }
   else if (act === "boost") { const b = S.get("boost", {}); b[a.dataset.m] = Object.assign({ s: 0, r: 0 }, b[a.dataset.m], { [a.dataset.k]: +a.value }); S.set("boost", b); renderAll(); }
+  else if (act === "fix") {
+    const li = a.closest("li"), n = li.dataset.ex, val = p => { const i = li.querySelector(`[data-p="${p}"]`); return i ? +i.value : 0; };
+    setFix(n, val("sets"), EX[n].unit === "s" ? val("min") * 60 + val("sec") : val("reps")); paintRows(n); toast("Saved for " + n);
+  }
   else if (act === "swap") { const sw = S.get("swaps", {}), k = a.dataset.d + "|" + a.dataset.o; if (a.value === a.dataset.o) delete sw[k]; else sw[k] = a.value; S.set("swaps", sw); renderAll(); }
   else if (act === "wt") { const w = S.get("wts", {}); w[a.dataset.n] = +a.value || ""; S.set("wts", w); toast("Weight saved"); }
   else if (act === "time") { const t = S.get("rt", {}); t[a.dataset.d] = a.value; S.set("rt", t); renderAll(); }
