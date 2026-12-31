@@ -539,7 +539,7 @@ const DemoView = {
     const fig = figureOf(name);
     canvas.hidden = !fig; if (!fig) return;
     Object.assign(DemoView, { name, canvas });
-    const t0 = Date.now(), frame = () => DemoView.draw(canvas, name, (Date.now() - t0) / 1000);
+    const t0 = Date.now(), frame = () => canvas.isConnected ? DemoView.draw(canvas, name, (Date.now() - t0) / 1000) : DemoView.stop();
     frame(); DemoView.timer = setInterval(frame, 50);
   },
   stop() { clearInterval(DemoView.timer); DemoView.timer = null; DemoView.name = ""; },

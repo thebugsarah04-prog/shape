@@ -16,7 +16,7 @@ function exRow(n, ctx) {
   }
   const wt = x.eq === "D" ? `<label>Weight used (kg)<input type="number" step="0.5" min="0" data-act="wt" data-n="${esc(n)}" value="${S.get("wts", {})[n] || ""}" placeholder="optional"></label>` : "";
   return `<li data-ex="${esc(n)}" data-kind="${ctx.kind || ""}" data-adj="${ctx.adj || ""}"><button class="ex" data-act="tog" aria-expanded="false"><b>${esc(n)}</b><span>${right}</span></button>
-  <div class="tip" hidden><p>${esc(x.tip)}</p><p class="mut">${isHard(n) ? "Saved for later (Advanced)" : LEVELS[levelOf(x.u)]} · ${TAGS[x.t]} · Needs: ${EQUIP[x.eq]} · ${formKind(n) === "reps" ? "📷 counts reps and checks depth" : formKind(n) === "move" ? "📷 counts your movement" : "📷 checks your position"}</p>
+  <div class="tip" hidden><div class="demo"><canvas width="320" height="220" aria-label="Demonstration of ${esc(n)}"></canvas>${howTo(n) === x.tip ? "" : `<p>${esc(howTo(n))}</p>`}</div><p>${esc(x.tip)}</p><p class="mut">${isHard(n) ? "Saved for later (Advanced)" : LEVELS[levelOf(x.u)]} · ${TAGS[x.t]} · Needs: ${EQUIP[x.eq]} · ${formKind(n) === "reps" ? "📷 counts reps and checks depth" : formKind(n) === "move" ? "📷 counts your movement" : "📷 checks your position"}</p>
   <div class="row"><a class="lnk" href="${esc(ytLink(n))}" target="_blank" rel="noopener">▶ Watch on YouTube</a><button class="alt sm" data-act="coach" data-n="${esc(n)}">Open in Coach</button><button class="alt sm" data-act="hard" data-n="${esc(n)}">${isHard(n) ? "I can do this now" : "Too hard for me"}</button></div>${mineBox(n, ctx)}${wt}${swap}</div></li>`;
 }
 /* the Sets and Reps / Time boxes inside an exercise */
@@ -47,6 +47,16 @@ function planSelect(dow) {
   return `<select data-act="daypick" data-d="${dow}"><optgroup label="Your weekly workouts">${Object.keys(DAY_PLANS).map(k => opt(k, DAY_PLANS[k].t)).join("")}</optgroup><optgroup label="Goals">${Object.keys(GOALS).map(k => opt(k, GOALS[k].t)).join("")}</optgroup>${opt("", "Rest")}</select>`;
 }
 
+/* ---------- search on the Today screen ---------- */
+let TODAYQ = "";
+function searchHits() {
+  const words = TODAYQ.toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return "";
+  const found = Object.keys(EX).filter(n => words.every(w => (n + " " + TAGS[EX[n].t]).toLowerCase().includes(w)));
+  if (!found.length) return '<p class="mut">No exercise by that name.</p>';
+  return `<ul>${found.slice(0, 15).map(n => exRow(n, { kind: coachKind(n) })).join("")}</ul>${found.length > 15 ? `<p class="mut">${found.length - 15} more. Type more of the name.</p>` : ""}`;
+}
+document.addEventListener("input", e => { if (e.target.id !== "todayq") return; TODAYQ = e.target.value; DemoView.stop(); $("#todayhits").innerHTML = searchHits(); });
+
 /* ---------- TODAY ---------- */
 function weekDots(i) {
   return `<div class="dots" aria-label="${i.inWeek} of ${TARGET} workouts this week">${Array.from({ length: TARGET }, (_, k) => `<i class="${k < i.inWeek ? "on" : ""}">${k + 1}</i>`).join("")}</div>`;
@@ -69,6 +79,7 @@ function renderToday() {
   ${resumeCards()}
   <div class="row"><button class="b big" data-act="start" data-mode="main">▶ ${savedRun("main") ? "Continue workout" : "Start workout"}</button></div>
   <div class="row"><button class="alt big" data-act="start" data-mode="rescue">Low day? Do the short version (${estMin(sessionFor("rescue", dow), adj)} min)</button></div>
+  <div class="card"><label>Search exercises<input type="search" id="todayq" value="${esc(TODAYQ)}" placeholder="Name or body part, e.g. squat or glutes" autocomplete="off"></label><div id="todayhits">${searchHits()}</div></div>
   ${session.blocks.map(b => blockCard(b, adj, dow)).join("")}
   ${passCard()}
   ${done ? '<div class="row"><button class="alt" data-act="undo">Done today. Undo</button></div>' : ""}`;
@@ -144,7 +155,10 @@ function unmarkDone() {
 document.addEventListener("click", e => {
   const a = e.target.closest("[data-act]"); if (!a) return;
   const act = a.dataset.act;
-  if (act === "tog") { const d = a.nextElementSibling; d.hidden = !d.hidden; a.setAttribute("aria-expanded", String(!d.hidden)); }
+  if (act === "tog") {
+    const d = a.nextElementSibling; d.hidden = !d.hidden; a.setAttribute("aria-expanded", String(!d.hidden));
+    if (d.hidden) DemoView.stop(); else DemoView.show(d.querySelector(".demo canvas"), a.parentElement.dataset.ex);
+  }
   else if (act === "unfix") { const n = a.closest("li").dataset.ex; setFix(n, null); paintRows(n); toast("Back to the plan's numbers"); }
   else if (act === "coach") { $("#cx").value = a.dataset.n; coachPick(); showTab("coach"); }
   else if (act === "adj") { const m = S.get("adj", {}); m[tdy()] = a.dataset.k; S.set("adj", m); renderToday(); appendTodayExtras(); }
