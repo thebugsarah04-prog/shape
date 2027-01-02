@@ -52,9 +52,23 @@ function showFrame() {
   const id = S.get("exlinks", {})[VID.name] || "";
   if (id === VID.shown) return;                                        /* do not restart a video that is already there */
   VID.shown = id;
-  $("#vframe").innerHTML = id ? `<iframe src="https://www.youtube-nocookie.com/embed/${id}?playsinline=1&rel=0&autoplay=1&loop=1&playlist=${id}" title="Workout video" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
-    <p class="mut">It repeats until you change it. Not playing? <a class="lnk" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${id}">Open it on YouTube</a>, or try another link.</p>` : "";
+  $("#vframe").innerHTML = id ? `<iframe id="vyt" src="https://www.youtube.com/embed/${id}?enablejsapi=1&origin=${encodeURIComponent(location.origin)}&playsinline=1&rel=0&autoplay=1&mute=1&loop=1&playlist=${id}" title="Workout video" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    <div class="row"><button class="b sm" data-act="vplay">▶ Play with sound</button><button class="alt sm" data-act="vpause">⏸ Pause video</button><button class="alt sm" data-act="vagain">↺ Start over</button></div>
+    <p id="verr" class="cue warn"></p><p class="mut">It starts without sound and repeats by itself. Still not playing? <a class="lnk" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${id}">Open it on YouTube</a>, and keep this window visible.</p>` : "";
+  const f = $("#vyt");
+  if (f) f.onload = () => { yt({ event: "listening", id: "vyt" }); yt({ event: "command", func: "addEventListener", args: ["onError"] }); };
 }
+/* talking to the YouTube player inside the frame */
+const yt = msg => { const f = $("#vyt"); if (f && f.contentWindow) f.contentWindow.postMessage(JSON.stringify(msg), "https://www.youtube.com"); };
+const ytDo = (func, ...args) => yt({ event: "command", func, args });
+/* if YouTube refuses a video, say why */
+addEventListener("message", e => {
+  if (e.origin !== "https://www.youtube.com" || !$("#verr")) return;
+  let d; try { d = JSON.parse(e.data); } catch (x) { return; }
+  if (d.event !== "onError") return;
+  $("#verr").textContent = d.info === 101 || d.info === 150 ? "The owner of this video does not allow it to play inside other apps. Pick another video."
+    : d.info === 100 ? "This video was removed or is private. Pick another one." : "YouTube could not play this here (error " + d.info + "). Tell me this number.";
+});
 function pickExercise(name) {
   Object.assign(VID, { name, state: "idle", moved: 0, set: 0, trk: null });
   const id = S.get("exlinks", {})[name];
@@ -173,6 +187,9 @@ document.addEventListener("click", e => {
   const a = e.target.closest("[data-act]"); if (!a) return; const act = a.dataset.act;
   if (act === "vopen") openVideo();
   else if (act === "vgo") videoGo();
+  else if (act === "vplay") { ytDo("unMute"); ytDo("playVideo"); }
+  else if (act === "vpause") ytDo("pauseVideo");
+  else if (act === "vagain") { ytDo("seekTo", 0, true); ytDo("playVideo"); }
   else if (act === "vset") setDone(true);
   else if (act === "vpick") { pickExercise(a.dataset.n); $("#vid").scrollTop = 0; }
   else if (act === "vclose") closeVideo();
