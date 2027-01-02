@@ -79,6 +79,7 @@ function renderToday() {
   ${resumeCards()}
   <div class="row"><button class="b big" data-act="start" data-mode="main">▶ ${savedRun("main") ? "Continue workout" : "Start workout"}</button></div>
   <div class="row"><button class="alt big" data-act="start" data-mode="rescue">Low day? Do the short version (${estMin(sessionFor("rescue", dow), adj)} min)</button></div>
+  ${videoCard()}
   <div class="card"><label>Search exercises<input type="search" id="todayq" value="${esc(TODAYQ)}" placeholder="Name or body part, e.g. squat or glutes" autocomplete="off"></label><div id="todayhits">${searchHits()}</div></div>
   ${session.blocks.map(b => blockCard(b, adj, dow)).join("")}
   ${passCard()}

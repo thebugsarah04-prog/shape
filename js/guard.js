@@ -2,8 +2,8 @@
    guard.js  -  the "coach in person". It decides WHEN reps may be counted.
      stance-> (standing moves, first set) checks how wide your feet are and tells you to fix it
      setup -> waits until it can see you, in the start position, standing still
-     ask   -> "Are you ready?"  Answer by saying yes, waving, or tapping
-     ready -> you said yes; waits for you to settle, then says Go
+     count -> it can see you: a 10 second countdown to get ready (5 for a repeat set), then Go.
+              Nothing to say or wave. The countdown waits while you are out of the picture
      live  -> only now does form.js count reps
      break -> you stopped or walked off. One proper rep (or yes) carries on
      rest  -> the rest between sets. A proper rep skips the rest
@@ -11,7 +11,7 @@
    ========================================================================== */
 "use strict";
 
-const WAIT = { still: 1800, settle: 800, stance: 1200, stanceMax: 30000, stopped: 8000, noRep: 18000, gone: 4000, badHold: 8000 };
+const WAIT = { still: 1000, anyway: 7000, stance: 1200, stanceMax: 12000, stopped: 8000, noRep: 18000, gone: 4000, badHold: 8000 };
 const STANDING = ["squat", "lunge", "sidelunge", "kneeup", "kick", "curl", "raise", "jacks"];
 
 /* ---- hearing "yes" (Chrome needs internet for this; hand and button work without) ---- */
@@ -65,7 +65,7 @@ function placeFix(name, lm) {
 
 /* Part of you is outside the picture: say which way to move or tilt, or "" if that is not the problem */
 function aimFix(name, lm) {
-  const c = formOf(name); if (!c) return "";
+  const c = formOf(name); if (!c || !lm || !lm.length) return "";
   const need = c.need || [...JOINTS[c.type]].flatMap(j => [SIDES.L[j], SIDES.R[j]]);
   const v = typeof Pose !== "undefined" && Pose.video, wide = v && v.videoWidth ? v.videoWidth / v.videoHeight : 4 / 3;
   const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -150,16 +150,15 @@ class SetGuard {
   }
 
   toSetup() { this.dead = false; Ears.stop(); this.state = "setup"; this.since = {}; this.trail = []; }
-  ask() {
-    this.state = "ask"; this.since = {};
-    this.hooks.say("Are you ready? Say yes, or wave your hand."); this.hooks.on("ask");
-    Ears.start(() => this.yes());
+  countdown() {
+    Ears.stop(); this.state = "count"; this.since = {}; this.secs = this.hooks.count ? this.hooks.count() : 10; this.left = this.secs * 1000; this.prev = this.now;
+    this.hooks.say("I can see you. " + this.secs + " seconds to get ready."); this.hooks.on("count");
   }
   yes() {
     if (this.state === "break") return this.go("resume");
     if (this.state === "stance") STANCE_OK.add(this.name);              /* "yes" or a tap skips the foot check */
-    if (!["ask", "setup", "stance"].includes(this.state)) return;
-    Ears.stop(); this.state = "ready"; this.since = {}; this.trail = []; this.hooks.say("Okay. Get into position.");
+    if (this.state === "count") return this.go();                       /* a second tap starts at once */
+    if (this.state === "setup" || this.state === "stance") this.countdown();
   }
   go(event) {
     this.dead = false; Ears.stop(); this.state = "live"; this.since = {}; this.trk.begin();
@@ -168,7 +167,7 @@ class SetGuard {
   }
   takeBreak(why) {
     this.state = "break"; this.breakAt = this.now; this.note = why; this.since = {}; this.backAt = null; this.waves = {}; this.trk.begin();
-    this.hooks.say(why + (why === "I cannot see you." ? " I will carry on when you are back and moving." : " Taking a break. Do a rep, or wave, when you are ready.")); this.hooks.on("break", why);
+    this.hooks.say(why + (why === "I cannot see you." ? " I will carry on when you are back and moving." : " Taking a break. Start moving when you are ready.")); this.hooks.on("break", why);
     Ears.start(() => this.yes());
   }
   stop() { this.dead = true; Ears.stop(); Pose.hint = null; }
@@ -189,19 +188,19 @@ class SetGuard {
       const fix = postureFix(this.name, lm) || this.placement(lm) || placeFix(this.name, lm);
       if (fix && this.held("fix", true) < 15000) { this.held("still", false); this.held("any", false); return this.correct(fix); }   /* after 15 s it moves on anyway */
       const pos = this.startOk(lm), type = this.trk.cfg && this.trk.cfg.type;
-      const a = this.held("still", still && pos), b = this.held("any", still);
-      const talking = window.speechSynthesis && speechSynthesis.speaking && b < 15000;   /* let the how-to finish */
-      if (!talking && (a > WAIT.still || b > 6000)) return this.ask();        /* 6 s of stillness is enough even if the angle looks unusual */
+      const a = this.held("still", still && pos), b = this.held("any", true);
+      if (a > WAIT.still || b > WAIT.anyway) return this.countdown();        /* seen long enough is enough, even if you never stand still */
       if (!pos) this.show(STANDING.includes(type) ? "Stand up straight" : "Get into the start position", false);
       else this.show(still ? "Good. Hold still..." : "Hold still", still);
-    } else if (this.state === "ask") {
-      if (this.held("gone", !sees) > 2000) return this.toSetup();
-      if (sees && this.waved(lm)) return this.yes();
-      this.show("Ready? Say YES or wave", true);
-    } else if (this.state === "ready") {
-      const ok = sees && this.startOk(lm) && still && !(lm[15].y < lm[0].y || lm[16].y < lm[0].y);
-      if (this.held("set", ok) > WAIT.settle || this.held("wait", true) > 7000) { this.hooks.say("Go"); return this.go(); }
-      this.show(sees ? "Get into position" : showMe(this.name), ok);
+    } else if (this.state === "count") {
+      const dt = Math.min(500, t - this.prev); this.prev = t;
+      if (!sees) { if (this.held("gone", true) > 4000) return this.toSetup(); return this.show(aimFix(this.name, lm || []) || "Step back into the picture", false); }
+      this.held("gone", false); this.left -= dt;
+      const secs = Math.max(0, Math.ceil(this.left / 1000));
+      if (secs !== this.secs) { this.secs = secs; if (secs && secs <= 3) this.hooks.say(String(secs)); this.hooks.on("count"); }
+      if (!secs) { this.hooks.say("Go"); return this.go(); }
+      const fix = postureFix(this.name, lm);
+      this.show(fix || "Get into position. Starting in " + secs, !fix);
     } else if (this.state === "live") this.live(lm, t, there, sees, still);
     else this.waiting(lm, t, sees);
   }
@@ -232,13 +231,14 @@ class SetGuard {
       else if (this.backAt == null) this.backAt = t;
       else if (t - this.backAt > 1000 && !this.still(lm)) { this.hooks.say("I see you. Carry on."); return this.go("resume"); }
     }
+    if (!rest && sees && t - this.breakAt > 3000 && this.held("back", !this.still(lm)) > 1500) { this.hooks.say("Carry on."); return this.go("resume"); }
     const events = sees ? this.trk.frame(lm, t) : [];
     const reps = events.filter(e => e.k === "rep");
     if (reps.length) { this.go(rest ? "skiprest" : "resume"); return reps.forEach(r => this.hooks.on("rep", r)); }
     if (!rest) {
       if (c && c.kind === "hold" && this.held("good", sees && this.trk.hint && this.trk.hint.good) > 2000) return this.go("resume");
       if (sees && this.waved(lm)) return this.go("resume");
-      this.show("Break " + Math.round((t - this.breakAt) / 1000) + " s. Do a rep or wave", false);
+      this.show("Break " + Math.round((t - this.breakAt) / 1000) + " s. Start moving to carry on", false);
     } else this.show("Rest. Keep going to skip it", true);
   }
 }

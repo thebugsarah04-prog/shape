@@ -100,10 +100,11 @@ function startWork() {
 /* what happens when the camera coach (guard.js) notices something */
 const guardHooks = {
   say: m => say(m),
+  count: () => { const p = RUN.steps[RUN.i - 1]; return RUN.side === 1 && p && cur() && p.key === cur().key ? 5 : 10; },   /* shorter for a repeat set */
   tag: () => { const st = cur(); return !st || RUN.ph !== "work" ? "" : st.unit === "s" ? RUN.t + " s" : camJudges(st) ? RUN.rep + "/" + st.amt : ""; },
   on(k, e) {
     const st = cur(); if (!st) return;
-    if (k === "ask") { cue("Say yes, wave your hand, or tap the button", false); paint(); }
+    if (k === "count") paint();
     else if (k === "live") { beep(880, 160); if (RUN.ph === "get") startWork(); }
     else if (k === "skiprest") { beginStep(RUN.i + 1, RUN.guard); startWork(); }
     else if (k === "break") { cue(e + " Break added.", true); beep(440, 250); paint(); }
@@ -328,7 +329,7 @@ function restoreRunBody() {
 function paintBig() {
   const st = cur(); if (!st) return; const b = $("#rbig"); if (!b) return;
   saveRun();
-  b.textContent = RUN.ph === "work" && st.unit !== "s" ? RUN.rep : RUN.ph === "get" && RUN.cam ? "…" : RUN.t;
+  b.textContent = RUN.ph === "work" && st.unit !== "s" ? RUN.rep : RUN.ph === "get" && RUN.cam ? (RUN.guard && RUN.guard.state === "count" ? RUN.guard.secs : "…") : RUN.t;
 }
 function paint() {
   const st = cur(); if (!st || !$("#rname")) return;
@@ -337,8 +338,8 @@ function paint() {
   $("#rname").textContent = st.n;
   $("#rsub").textContent = `Set ${st.set} of ${st.sets} · ${st.unit === "s" ? fmtSecs(st.amt) : st.amt + " reps"}${st.each ? " each side · one side at a time, left first" : ""}`;
   $("#rtip").textContent = st.tip; $("#ryt").href = ytLink(st.n);
-  /* the demo shows before the set and during rest (for what comes next), or when you ask */
-  const showN = RUN.ph === "rest" && RUN.steps[RUN.i + 1] ? RUN.steps[RUN.i + 1].n : st.n, demo = RUN.ph !== "work" || RUN.peek === RUN.i || RUN.wrong;
+  /* the demo stays on screen all the time, unless you hide it */
+  const showN = RUN.ph === "rest" && RUN.steps[RUN.i + 1] ? RUN.steps[RUN.i + 1].n : st.n, demo = RUN.ph !== "work" || !RUN.hideDemo || RUN.wrong;
   if ($("#rdemo")) {
     $("#rdemo").hidden = !demo;
     if (demo) { $("#rhow").textContent = (showN !== st.n ? "Coming next, " + showN + ": " : "") + howTo(showN); DemoView.show($("#rdc"), showN); } else DemoView.stop();
@@ -346,7 +347,7 @@ function paint() {
   }
   const nx = RUN.steps[RUN.i + (RUN.ph === "rest" ? 1 : 0)], upcoming = RUN.steps.slice(RUN.i + 1).find(s => s.key !== st.key);
   $("#rnext").textContent = RUN.ph === "rest" && nx ? "Next: " + nx.n + " (set " + nx.set + (nx.each ? ", left side then right" : "") + ")" : upcoming ? "Then: " + upcoming.n : "This is the last exercise";
-  $("#rskip").textContent = RUN.ph === "rest" ? "Skip rest" : RUN.ph === "get" ? (RUN.cam ? "Yes, I'm ready" : "Start now") : "Skip exercise";
+  $("#rskip").textContent = RUN.ph === "rest" ? "Skip rest" : RUN.ph === "get" ? ("Start now") : "Skip exercise";
   $("#rman").hidden = !(RUN.ph === "work" && (camJudges(st) || sensorCounts(st)));
   if ($("#rhard")) $("#rhard").hidden = st.kind === "warm" && RUN.ph === "rest";
   if ($("#rflip")) $("#rflip").hidden = !RUN.cam;
@@ -369,7 +370,7 @@ function bindRun() {
     RUN.guard.yes();
   };
   $("#rman").onclick = () => sideDone(true);
-  if ($("#rshow")) $("#rshow").onclick = () => { RUN.peek = RUN.peek === RUN.i ? -1 : RUN.i; paint(); };
+  if ($("#rshow")) $("#rshow").onclick = () => { RUN.hideDemo = !RUN.hideDemo; paint(); };
   if ($("#rhard")) $("#rhard").onclick = tooHard;
   if ($("#rsp")) {
     const step = () => cur().unit === "s" ? 5 : 2;                     /* 2 reps or 5 seconds a tap */

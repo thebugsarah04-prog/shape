@@ -84,7 +84,7 @@ function easierThan(n, used) {
 const ownsEq = eq => eq === "B" || G.get("eq", { D: true, C: true, W: true, P: false })[eq];
 
 /* never put into a workout for you (they are still in the Library) */
-const LEFT_OUT = ["Wrist Circles", "Ankle Circles"];
+const LEFT_OUT = ["Wrist Circles", "Ankle Circles", "Shoulder Rolls", "Hip Circles"];
 
 /* The newest unlocked exercises of one muscle, rotated by "turn" so days differ. */
 function pick(muscle, count, stage, turn, used) {

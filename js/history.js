@@ -36,8 +36,8 @@ function sessionHtml(h, open) {
   const fixes = {}; (h.cam || []).forEach(e => Object.keys(e.flags || {}).forEach(f => fixes[f] = (fixes[f] || 0) + e.flags[f]));
   const main = h.mode === "main" || h.mode === "rescue", age = dayDiff(h.d, tdy());
   return `<details data-h="${esc(h.d + (h.at || "") + h.mode)}" ${open ? "open" : ""}><summary>${day} ${h.d} · ${SESSION_NAMES[h.mode]}${h.counts ? " ✅" : " (not counted)"}</summary>
-    <p><b>${esc(h.title)}</b><br><span class="mut">${h.at ? "Finished " + fmtTime(h.at) + " · " : ""}${h.min} min · ${h.sets} of ${h.planned} sets</span></p>
-    ${h.ex.length ? `<ul class="pl">${h.ex.map(e => `<li><b>${esc(e.n)}</b><span>${e.sets} ${e.sets == 1 ? "set" : "sets"} · ${amount(e)}${e.pace ? " · " + e.pace + " s a rep" : ""}</span></li>`).join("")}</ul>` : '<p class="mut">The list of exercises was not saved for this one.</p>'}
+    <p><b>${esc(h.title)}</b><br><span class="mut">${h.at ? "Finished " + fmtTime(h.at) + " · " : ""}${h.min} min · ${h.video ? "moving for " + fmtSecs(h.video.moved) + " (video was " + h.video.target + " min)" : h.sets + " of " + h.planned + " sets"}</span></p>
+    ${h.video ? "" : h.ex.length ? `<ul class="pl">${h.ex.map(e => `<li><b>${esc(e.n)}</b><span>${e.sets} ${e.sets == 1 ? "set" : "sets"} · ${amount(e)}${e.pace ? " · " + e.pace + " s a rep" : ""}</span></li>`).join("")}</ul>` : '<p class="mut">The list of exercises was not saved for this one.</p>'}
     ${h.cam && h.cam.length ? `<p><b>What the camera saw</b></p><ul class="pl">${proofLines(h.cam)}</ul>` : ""}
     ${Object.keys(fixes).length ? `<p><b>To improve:</b> ${Object.entries(fixes).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([f, n]) => esc(f) + " (" + n + ")").join(", ")}</p>` : ""}
     <p class="mut">That day: ${water || 0} cups of water · ${sugar} sugary item${sugar === 1 ? "" : "s"}${note ? " · Note: " + esc(note) : ""}</p>
